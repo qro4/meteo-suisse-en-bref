@@ -1,0 +1,153 @@
+"""
+Stations, Swiss coordinates and map drawing.
+
+Maps are drawn in Swiss LV95 (EPSG:2056), the grid of the radar products, with borders and lakes
+from Natural Earth (public domain) converted with swisstopo's approximate formulas (about 1 m).
+"""
+from __future__ import annotations
+
+import base64
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+
+GEO = json.loads((Path(__file__).resolve().parent.parent / "geo" / "borders.json").read_text())
+
+# Key SwissMetNet stations (all are also Swiss NBCN climate stations with homogeneous series).
+STATIONS = [
+    # abbr, name, lat, lon, alt, region
+    ("GVE", "Genève", 46.248, 6.128, 411, "Plateau ouest"),
+    ("PAY", "Payerne", 46.811, 6.943, 490, "Plateau ouest"),
+    ("NEU", "Neuchâtel", 47.000, 6.953, 485, "Jura"),
+    ("BER", "Berne", 46.991, 7.464, 553, "Plateau"),
+    ("BAS", "Bâle", 47.541, 7.584, 316, "Nord"),
+    ("LUZ", "Lucerne", 47.036, 8.301, 454, "Plateau"),
+    ("SMA", "Zurich", 47.378, 8.566, 556, "Plateau est"),
+    ("SIO", "Sion", 46.219, 7.330, 482, "Valais"),
+    ("CHU", "Coire", 46.870, 9.531, 556, "Grisons"),
+    ("LUG", "Lugano", 46.004, 8.960, 273, "Sud des Alpes"),
+    ("OTL", "Locarno", 46.173, 8.788, 367, "Sud des Alpes"),
+    ("DAV", "Davos", 46.813, 9.844, 1594, "Alpes"),
+    ("SAM", "Samedan", 46.526, 9.879, 1708, "Engadine"),
+    ("SAE", "Säntis", 47.249, 9.343, 2502, "Sommet"),
+    ("JUN", "Jungfraujoch", 46.548, 7.985, 3571, "Sommet"),
+]
+CITIES = ["GVE", "BER", "BAS", "SMA", "LUZ", "SIO", "CHU", "LUG", "DAV"]  # forecast points shown first
+
+
+def wgs84_to_lv95(lat, lon):
+    """swisstopo approximate formulas; inputs in degrees, outputs E, N in metres."""
+    lat, lon = np.asarray(lat, float), np.asarray(lon, float)
+    p = (lat * 3600 - 169028.66) / 10000
+    l = (lon * 3600 - 26782.5) / 10000
+    E = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p**2 - 44.54 * l**3
+    N = 1200147.07 + 308807.95 * p + 3745.25 * l**2 + 76.63 * p**2 - 194.56 * l**2 * p + 119.79 * p**3
+    return E, N
+
+
+def lv95_to_wgs84(E, N):
+    y = (np.asarray(E, float) - 2600000) / 1e6
+    x = (np.asarray(N, float) - 1200000) / 1e6
+    lon = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x**2 - 0.0436 * y**3
+    lat = 16.9023892 + 3.238272 * x - 0.270978 * y**2 - 0.002528 * x**2 - 0.0447 * y**2 * x - 0.0140 * x**3
+    return lat * 100 / 36, lon * 100 / 36
+
+
+# Display window (LV95), a little larger than Switzerland
+WIN = (2480000, 2840000, 1070000, 1300000)
+
+
+def target_grid(step: float = 2000.0):
+    """Regular LV95 grid over WIN (cell centres), with its lat/lon."""
+    e = np.arange(WIN[0] + step / 2, WIN[1], step)
+    n = np.arange(WIN[3] - step / 2, WIN[2], -step)
+    EE, NN = np.meshgrid(e, n)
+    lat, lon = lv95_to_wgs84(EE, NN)
+    return EE, NN, lat, lon
+
+
+def regrid_nearest(src_lat, src_lon, values, lat, lon, max_km: float = 5.0):
+    """Nearest-neighbour from an unstructured grid (ICON) to target lat/lon. values: (..., ncell)."""
+    from scipy.spatial import cKDTree
+
+    c = np.cos(np.deg2rad(46.8))
+    tree = cKDTree(np.c_[np.asarray(src_lon).ravel() * c, np.asarray(src_lat).ravel()])
+    d, idx = tree.query(np.c_[np.asarray(lon).ravel() * c, np.asarray(lat).ravel()])
+    out = np.asarray(values)[..., idx].astype(float)
+    out[..., d * 111.0 > max_km] = np.nan
+    return out.reshape(np.asarray(values).shape[:-1] + np.shape(lat))
+
+
+def nearest_index(src_lat, src_lon, lat, lon) -> int:
+    c = np.cos(np.deg2rad(lat))
+    d2 = ((np.asarray(src_lon) - lon) * c) ** 2 + (np.asarray(src_lat) - lat) ** 2
+    return int(np.nanargmin(d2))
+
+
+def ch_mask(EE, NN):
+    """True inside Switzerland."""
+    from matplotlib.path import Path as MPath
+
+    m = np.zeros(EE.shape, bool)
+    for b in GEO["borders"]:
+        if b["c"] != "CHE":
+            continue
+        r = np.array(b["r"])
+        e, n = wgs84_to_lv95(r[:, 1], r[:, 0])
+        m |= MPath(np.c_[e, n]).contains_points(np.c_[EE.ravel(), NN.ravel()]).reshape(EE.shape)
+    return m
+
+
+def draw_map(field, extent, *, levels, colors, label: str, under=None, mask_outside=False, points=None, dpi=110) -> str:
+    """Render a 2D LV95 field (rows north->south) as a PNG data URI with borders, lakes and cities.
+
+    extent: (E0, E1, N0, N1) of the field's outer edges. levels: n+1 bounds for n colors.
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+
+    fig = plt.figure(figsize=(7.2, 4.6), dpi=dpi)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(WIN[0], WIN[1])
+    ax.set_ylim(WIN[2], WIN[3])
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.patch.set_alpha(0)
+    if field is not None:
+        f = np.ma.masked_invalid(np.asarray(field, float))
+        f = np.ma.masked_less(f, levels[0])
+        cmap = ListedColormap(colors)
+        if under:
+            cmap.set_under(under)
+        ax.imshow(f, extent=extent, origin="upper", cmap=cmap, norm=BoundaryNorm(levels, cmap.N), interpolation="nearest", zorder=1)
+    for b in GEO["borders"]:
+        r = np.array(b["r"])
+        e, n = wgs84_to_lv95(r[:, 1], r[:, 0])
+        ax.plot(e, n, color="#2b2b2b" if b["c"] == "CHE" else "#9a9a9a", lw=1.3 if b["c"] == "CHE" else 0.6, zorder=3)
+    for lk in GEO["lakes"]:
+        r = np.array(lk["r"])
+        e, n = wgs84_to_lv95(r[:, 1], r[:, 0])
+        ax.fill(e, n, color="#c9dbe6", lw=0, zorder=2)
+    for ab, name, lat, lon, *_ in STATIONS:
+        if points is not None and ab not in points:
+            continue
+        e, n = wgs84_to_lv95(lat, lon)
+        ax.plot(e, n, "o", ms=2.6, color="#111", zorder=4)
+        ax.annotate(name, (e, n), xytext=(4, 3), textcoords="offset points", fontsize=7.5, color="#111", zorder=5,
+                    path_effects=[__import__("matplotlib.patheffects", fromlist=["x"]).withStroke(linewidth=2.4, foreground="white")])
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", transparent=True)
+    plt.close(fig)
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+# Colour scales (shared by the page legends)
+PRECIP_LEVELS = [0.1, 1, 2, 5, 10, 20, 30, 50, 80, 120, 1e9]
+PRECIP_COLORS = ["#d8ecf3", "#a9d6e5", "#6fb7d6", "#3c93c2", "#226ba8", "#1a4b8a", "#5b3a8e", "#8b2f8c", "#b8237a", "#e0115f"]
+PROB_LEVELS = [5, 20, 40, 60, 80, 95, 100.1]
+PROB_COLORS = ["#e3eef7", "#b6d3ea", "#7fb1da", "#4a88c2", "#245e9e", "#11346b"]

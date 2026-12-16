@@ -1,0 +1,35 @@
+"""Inject the brief (dashboard_data/brief.json) and the map geometry into site/template.html -> _site/index.html."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+from geo import CITIES, GEO, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN  # noqa: E402
+
+
+def safe(obj) -> str:
+    """JSON that is safe inside a <script> element."""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
+def build(data_dir: Path, out_dir: Path) -> Path:
+    brief = json.loads((data_dir / "brief.json").read_text())
+    geo = {"borders": GEO["borders"], "lakes": GEO["lakes"], "stations": [list(s) for s in STATIONS], "cities": CITIES, "win": list(WIN),
+           "precip_levels": PRECIP_LEVELS, "precip_colors": PRECIP_COLORS, "prob_levels": PROB_LEVELS, "prob_colors": PROB_COLORS}
+    html = (ROOT / "site" / "template.html").read_text()
+    for tag in ("/*__DATA__*/null", "/*__GEO__*/null"):
+        if tag not in html:
+            raise SystemExit(f"placeholder {tag} missing")
+    html = html.replace("/*__DATA__*/null", safe(brief)).replace("/*__GEO__*/null", safe(geo))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / "index.html"
+    out.write_text(html)
+    print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")
+    return out
+
+
+if __name__ == "__main__":
+    build(Path(sys.argv[1] if len(sys.argv) > 1 else "dashboard_data"), Path(sys.argv[2] if len(sys.argv) > 2 else "_site"))

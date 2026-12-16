@@ -1,0 +1,58 @@
+# La météo suisse en bref
+
+Une page qui résume la météo et le climat suisses à partir des données ouvertes de MétéoSuisse, sur le modèle de [Australian climate drivers](https://samuelmarcus-cell.github.io/aus-climate-drivers/). GitHub Actions la reconstruit quatre fois par jour, après chaque run d'ICON-CH2-EPS, et la publie sur GitHub Pages.
+
+Ce n'est pas un produit officiel de MétéoSuisse. Source des données : MétéoSuisse.
+
+## Ce que montre la page
+
+| Section | Données | Collection STAC |
+| --- | --- | --- |
+| Les neuf prochains jours | Prévisions locales, horaires sur 9 jours, quantiles 10 % et 90 %, symboles, isotherme 0 °C | `ch.meteoschweiz.ogd-local-forecasting` |
+| Météogramme par ville | Prévision locale et les 21 membres d'ICON-CH2-EPS superposés | idem + `ogd-forecasting-icon-ch2` |
+| Ensemble ICON | Probabilité de plus de 10 mm par jour (jours 1 à 5), médiane, cumul sur 5 jours (médiane et 90 %), ICON-CH1-EPS à 1 km pour 24 h, dispersion des températures par ville | `ogd-forecasting-icon-ch2`, `ogd-forecasting-icon-ch1` |
+| Vérification | Erreur de la température maximale prévue, par échéance, sur 60 jours | archive maison (`cache/fc_archive.csv`) |
+| Maintenant | Valeurs sur 10 minutes à toutes les stations automatiques ; tableau des stations clés | `ogd-smn`, `messwerte-aktuell/VQHA80.csv` |
+| Sept derniers jours | Écart à la norme 1991–2020 par jour et station, pluie et soleil contre la normale | `ogd-smn` (journalier, historique pour les normales) |
+| Radar | Cumuls CombiPrecip sur 24 h et 7 jours, dernière image PRECIP | `ogd-radar-precip` |
+| Atmosphère | Radiosondage de Payerne : profil, isotherme 0 °C, inversion, 850/500/300 hPa ; isotherme 0 °C prévue | `ogd-radiosounding` |
+| Climat | Écart annuel homogène depuis 1864, mois de l'année en cours, rang de l'année | `ogd-nbcn` |
+
+## Fonctionnement
+
+```
+pipeline/run_all.py      télécharge et calcule tout        ->  dashboard_data/brief.json
+site/build_site.py       insère les données dans la page   ->  _site/index.html
+.github/workflows/update.yml   les deux, 4 fois par jour, puis GitHub Pages
+```
+
+Chaque étape est indépendante : si une source manque, la page indique la section concernée au lieu d'échouer. Le dossier `cache/` garde les normales journalières des stations (calculées une fois à partir des fichiers historiques) et l'archive des prévisions pour la vérification ; le workflow le recommite avec `[skip ci]`.
+
+## Lancer en local
+
+```bash
+pip install -r requirements.txt
+python pipeline/run_all.py dashboard_data cache
+python site/build_site.py dashboard_data _site
+open _site/index.html
+```
+
+Sans accès réseau, `python pipeline/demo_data.py dashboard_data/brief.json` écrit des données d'exemple au même format ; la page l'indique alors dans un bandeau.
+
+## Mise en ligne
+
+1. Créez un dépôt GitHub et poussez ce dossier.
+2. Settings → Pages → Source : **GitHub Actions**.
+3. Actions → *Update brief* → *Run workflow*. Le premier run calcule les normales (quelques minutes de plus).
+
+## Méthodes et choix
+
+* Normales journalières 1991–2020 par station, lissées sur 31 jours ; « plaine » = stations sous 1000 m au nord des Alpes, « montagne » = dès 1500 m.
+* Climat : moyenne des écarts homogènes (`th9120yv`, `th9120mv`) des stations NBCN retenues, seulement les années où au moins deux tiers d'entre elles ont une valeur. Ce n'est pas la moyenne suisse officielle de MétéoSuisse.
+* ICON : la grille triangulaire est ramenée par plus proche voisin sur une grille LV95 de 2 km (1 km pour CH1). Les fenêtres de 24 h partent de l'heure du run. Les panaches prennent la maille la plus proche, sans correction d'altitude.
+* Radar : fichiers CPC horaires (`_00060`, heure pleine), en temps réel ; la réanalyse CombiPrecip remplace ces fichiers huit jours plus tard.
+* Les noms de colonnes du radiosondage sont retrouvés dans les métadonnées de paramètres de la collection.
+
+Les formats viennent de la documentation (opendatadocs.meteoswiss.ch) et des carnets MeteoSwiss `opendata-nwp-demos` et `opendata-localforecast-demos`. Le code a été écrit sans accès direct à l'API ; le premier run sur GitHub peut révéler un détail de format à corriger : l'état de chaque étape est affiché en bas de la page.
+
+Frontières et lacs : Natural Earth (domaine public). Descriptions des symboles météo : `opendata-localforecast-demos` (BSD 3-Clause, MeteoSwiss) ; les pictogrammes de MétéoSuisse ne sont pas réutilisés, la page dessine les siens.

@@ -1,0 +1,147 @@
+"""
+Local forecasts (ch.meteoschweiz.ogd-local-forecasting): MeteoSwiss' post-processed point forecasts,
+hourly for 9 days, with 10 % and 90 % quantiles, for ~6000 points. We keep the key stations.
+
+Each parameter is one CSV with every point (up to ~33 MB for hourly parameters), so files are read in
+chunks and filtered on point_type_id = 1 (weather stations).
+
+The first run of each UTC day is archived in cache/fc_archive.csv so later runs can verify the daily
+maximum/minimum temperature and precipitation against what the stations measured.
+"""
+from __future__ import annotations
+
+import io
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from geo import STATIONS
+from ogd import DATA, STAC, get, r1
+
+COL = "ch.meteoschweiz.ogd-local-forecasting"
+TZ = ZoneInfo("Europe/Zurich")
+HOURLY = ["tre200h0", "treq10h0", "treq90h0", "rre150h0", "rreq10h0", "rreq90h0", "fu3010h1", "fu3q90h1",
+          "sre000h0", "zprfr0hs", "nprolohs", "dkl010h0", "fu3010h0"]
+THREE_H = ["rp0003i0"]
+DAILY = ["tre200px", "tre200pn", "tre200dx", "tre200dn", "rka150p0", "rka150d0", "rreq10p0", "rreq90p0", "jp2000d0"]
+SYMBOLS = json.loads((Path(__file__).resolve().parent.parent / "geo" / "symbols_fr.json").read_text())
+
+
+def latest_run_assets() -> tuple[str, dict[str, str]]:
+    today = datetime.now(TZ)
+    for d in (today, today - pd.Timedelta(days=1)):
+        try:
+            js = get(f"{STAC}/collections/{COL}/items/{d.strftime('%Y%m%d')}-ch").json()
+        except Exception:
+            continue
+        assets = {k: v["href"] for k, v in js.get("assets", {}).items()}
+        runs = sorted({k.split(".")[2] for k in assets if k.count(".") >= 4})
+        for run in reversed(runs):  # newest run with all daily parameters
+            sel = {k.split(".")[3]: v for k, v in assets.items() if k.split(".")[2] == run}
+            if all(p in sel for p in ("tre200px", "tre200h0", "rre150h0")):
+                return run, sel
+    raise RuntimeError("no local-forecast run found")
+
+
+def read_param(href: str, param: str, ids: set[int]) -> pd.DataFrame:
+    rows = []
+    with get(href, stream=True, timeout=300) as r:
+        r.raw.decode_content = True
+        for ch in pd.read_csv(r.raw, sep=";", encoding="latin-1", chunksize=200_000):
+            ch = ch[(ch["point_type_id"] == 1) & (ch["point_id"].isin(ids))]
+            if len(ch):
+                rows.append(ch)
+    if not rows:
+        return pd.DataFrame(columns=["point_id", "t", param])
+    df = pd.concat(rows)
+    tcol = next(c for c in df.columns if c.lower() in ("date", "time"))
+    df["t"] = pd.to_datetime(df[tcol].astype("int64").astype(str), format="%Y%m%d%H%M", utc=True)
+    vcol = param if param in df.columns else df.columns[-2 if df.columns[-1] == "t" else -1]
+    return df[["point_id", "t"]].assign(**{param: pd.to_numeric(df[vcol], errors="coerce")})
+
+
+def run(cache: Path) -> dict:
+    run_id, assets = latest_run_assets()
+    pts = pd.read_csv(io.BytesIO(get(f"{DATA}/{COL}/ogd-local-forecasting_meta_point.csv").content), sep=";", encoding="latin-1")
+    pts = pts[pts["point_type_id"] == 1]
+    want = {s[0] for s in STATIONS}
+    pts = pts[pts["station_abbr"].isin(want)]
+    idmap = dict(zip(pts["point_id"].astype(int), pts["station_abbr"]))
+    ids = set(idmap)
+    frames = {p: read_param(assets[p], p, ids) for p in HOURLY + THREE_H + DAILY if p in assets}
+    hourly = _merge([frames[p] for p in HOURLY + THREE_H if p in frames])
+    daily = _merge([frames[p] for p in DAILY if p in frames])
+    points = []
+    for pid, ab in idmap.items():
+        h = hourly[hourly["point_id"] == pid].set_index("t").sort_index()
+        d = daily[daily["point_id"] == pid].set_index("t").sort_index()
+        points.append({"a": ab, **pack_hourly(h), "daily": pack_daily(d)})
+    run_time = datetime.strptime(run_id, "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+    archive(cache, run_time, points)
+    return {"run": run_time.isoformat(), "points": points}
+
+
+def _merge(frames):
+    out = None
+    for f in frames:
+        out = f if out is None else out.merge(f, on=["point_id", "t"], how="outer")
+    return out if out is not None else pd.DataFrame(columns=["point_id", "t"])
+
+
+def pack_hourly(h: pd.DataFrame) -> dict:
+    col = lambda c, nd=1: [r1(v, nd) for v in h[c]] if c in h else []
+    return {"t": [t.isoformat() for t in h.index], "T": col("tre200h0"), "T10": col("treq10h0"), "T90": col("treq90h0"),
+            "rr": col("rre150h0"), "rr10": col("rreq10h0"), "rr90": col("rreq90h0"), "gust": col("fu3010h1", 0),
+            "gust90": col("fu3q90h1", 0), "wind": col("fu3010h0", 0), "wdir": col("dkl010h0", 0), "sun": col("sre000h0", 0),
+            "zero": col("zprfr0hs", 0), "low": col("nprolohs", 0), "pop3": col("rp0003i0", 0)}
+
+
+def pack_daily(d: pd.DataFrame) -> list[dict]:
+    out = []
+    for t, r in d.iterrows():
+        code = r.get("jp2000d0")
+        code = int(code) if pd.notna(code) else None
+        out.append({"d": t.date().isoformat(), "sym": code, "txt": SYMBOLS.get(str(code), "") if code else "",
+                    "tx": r1(r.get("tre200px")), "tn": r1(r.get("tre200pn")), "txu": r1(r.get("tre200dx")), "tnu": r1(r.get("tre200dn")),
+                    "rr": r1(r.get("rka150p0")), "rru": r1(r.get("rka150d0")), "rr10": r1(r.get("rreq10p0")), "rr90": r1(r.get("rreq90p0"))})
+    return out
+
+
+# ---------------------------------------------------------------- verification archive
+def archive(cache: Path, run_time: datetime, points: list[dict]) -> None:
+    p = cache / "fc_archive.csv"
+    old = pd.read_csv(p) if p.exists() else pd.DataFrame(columns=["run_day", "a", "day", "lead", "tx", "tn", "rr"])
+    run_day = run_time.date().isoformat()
+    if (old["run_day"] == run_day).any():
+        return
+    rows = []
+    for pt in points:
+        for k in pt["daily"]:
+            lead = (pd.Timestamp(k["d"]).date() - run_time.date()).days
+            if 0 <= lead <= 8:
+                rows.append({"run_day": run_day, "a": pt["a"], "day": k["d"], "lead": lead, "tx": k["txu"], "tn": k["tnu"], "rr": k["rru"]})
+    new = pd.concat([old, pd.DataFrame(rows)])
+    new = new[pd.to_datetime(new["run_day"]) >= pd.Timestamp(run_time.date()) - pd.Timedelta(days=60)]
+    cache.mkdir(parents=True, exist_ok=True)
+    new.to_csv(p, index=False)
+
+
+def verify(cache: Path, key: list[dict]) -> dict:
+    """Mean absolute error of the daily maximum by lead time, against the stations' daily values."""
+    p = cache / "fc_archive.csv"
+    if not p.exists():
+        return {}
+    fc = pd.read_csv(p)
+    obs = [{"a": k["a"], "day": d, "otx": tx, "otn": tn} for k in key for d, tx, tn in zip(k.get("days", []), k.get("Tx", []), k.get("Tn", []))]
+    if not obs:
+        return {}
+    m = fc.merge(pd.DataFrame(obs), on=["a", "day"]).dropna(subset=["tx", "otx"])
+    if m.empty:
+        return {}
+    m["etx"] = (m["tx"] - m["otx"]).abs()
+    by = m.groupby("lead")["etx"].agg(["mean", "count"]).reset_index()
+    return {"lead": [int(v) for v in by["lead"]], "mae": [r1(v, 2) for v in by["mean"]], "n": [int(v) for v in by["count"]],
+            "bias": r1((m["tx"] - m["otx"]).mean(), 2), "days": int(m["day"].nunique())}
