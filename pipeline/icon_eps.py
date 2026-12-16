@@ -18,7 +18,7 @@ from datetime import timedelta
 
 import numpy as np
 
-from geo import CITIES, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN, draw_map, nearest_index, regrid_nearest, target_grid
+from geo import CITIES, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, WIN, draw_map, nearest_index, point, regrid_nearest, target_grid
 from ogd import r1
 
 MEMBER_DIMS = ("number", "member", "realization", "eps")
@@ -84,7 +84,7 @@ def plume(values: np.ndarray, lat, lon, steps, plat: float, plon: float, nd=1) -
 
 # ---------------------------------------------------------------- products
 def ch2() -> dict:
-    hours = list(range(0, 121, 12))
+    hours = list(range(0, 121, 6))
     P, lat, lon, ref, steps = fetch("ogd-forecasting-icon-ch2", "TOT_PREC", hours)
     T, tlat, tlon, _, tsteps = fetch("ogd-forecasting-icon-ch2", "T_2M", hours)
     if np.nanmean(T) > 150:
@@ -99,10 +99,9 @@ def ch2() -> dict:
                      "pmax": r1(np.nanmax(prob_exceed(tot, 10)), 0)})
     total = np.clip(P[:, steps.index(max(steps))] - P[:, 0], 0, None)
     gt = regrid_nearest(lat, lon, total, glat, glon)
-    names = {s[0]: s for s in STATIONS}
     plumes = {}
     for ab in CITIES:
-        _, name, plat, plon, *_ = names[ab]
+        _, name, plat, plon, _ = point(ab)
         plumes[ab] = {"T": plume(T, tlat, tlon, tsteps, plat, plon), "P": plume(P - P[:, :1], lat, lon, steps, plat, plon)}
     return {"ref": ref, "members": int(P.shape[0]), "days": days,
             "total_med_png": draw_map(np.nanmedian(gt, axis=0), ext, levels=PRECIP_LEVELS, colors=PRECIP_COLORS, label="mm"),

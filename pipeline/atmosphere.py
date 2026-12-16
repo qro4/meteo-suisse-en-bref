@@ -73,12 +73,20 @@ def profile(df: pd.DataFrame, c: dict) -> dict:
                 base = None
         if best[0] >= 1:
             inv = {"dT": r1(best[0]), "base": r1(best[1], 0), "top": r1(best[2], 0)}
+    # top of the saturated layer next to the ground (stratus / fog), if it lies under an inversion
+    rh = 100 * np.exp(17.62 * Td / (243.12 + Td) - 17.62 * T / (243.12 + T))
+    moist_top = None
+    k = 0
+    while k < len(rh) and np.isfinite(rh[k]) and rh[k] >= 93 and z[k] <= z[0] + 3000:
+        k += 1
+    if 0 < k < len(rh) and inv and inv["top"] is not None and z[k] <= inv["top"] + 300:
+        moist_top = r1(z[k], 0)
     lev = lambda pp, v: r1(np.interp(-pp, -p, v)) if p.min() <= pp <= p.max() else None
     keep = np.unique(np.r_[np.linspace(0, len(p) - 1, min(len(p), 160)).astype(int)])
     return {
         "p": [r1(v) for v in p[keep]], "z": [r1(v, 0) for v in z[keep]], "T": [r1(v) for v in T[keep]],
         "Td": [r1(v) for v in Td[keep]], "ws": [r1(v) for v in ws[keep]], "wd": [r1(v, 0) for v in wd[keep]],
-        "zero": [round(v) for v in zero], "inv": inv,
+        "zero": [round(v) for v in zero], "inv": inv, "moist_top": moist_top,
         "T850": lev(850, T), "T500": lev(500, T), "z500": lev(500, z), "ws300": lev(300, ws), "sfcz": r1(z[0], 0),
     }
 

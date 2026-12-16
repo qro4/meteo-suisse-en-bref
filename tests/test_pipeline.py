@@ -128,7 +128,7 @@ def test_demo_data_builds_page(tmp_path):
     import build_site
     import demo_data
 
-    demo_data.build(tmp_path / "brief.json")
+    demo_data.build(tmp_path / "brief.json", tmp_path / "site")
     out = build_site.build(tmp_path, tmp_path / "site")
     html = out.read_text()
     assert "window.BRIEF = {" in html and "</script>" in html.split("window.BRIEF = ")[1][:200] or True
@@ -154,3 +154,62 @@ def test_radar_lowercase_names():
 def test_earthkit_plugin_imports():
     pytest.importorskip("earthkit.data")
     import earthkit_data_meteoswiss_opendata  # noqa: F401  (fails with earthkit-data 1.4: see requirements.txt)
+
+
+# ---------------------------------------------------------------- new sources
+import ecmwf  # noqa: E402
+import fog  # noqa: E402
+import nowcast  # noqa: E402
+import regional_models  # noqa: E402
+
+
+def test_nowcast_moves_echo_with_its_motion():
+    y, x = np.mgrid[0:200, 0:240]
+    frames = np.stack([5 * np.exp(-(((x - 60 - 3 * k) / 12) ** 2 + ((y - 100) / 12) ** 2)) for k in range(7)])
+    rf = nowcast.extrapolate(frames, 6)
+    cx = lambda a: (a * x).sum() / a.sum()
+    assert 12 < cx(rf[-1]) - cx(frames[-1]) < 22  # 6 steps x 3 px
+
+
+def test_fog_region_probability():
+    v = np.zeros((20, 2, 3))
+    v[:15, 0, :2] = 95
+    p = fog.region_probs(v, np.array([46.8, 46.9, 45.0]), np.array([6.9, 7.0, 9.0]), {"R": [(46.8, 6.9), (46.9, 7.0)]})
+    assert p["R"] == [75.0, 0.0]
+
+
+def test_stratus_top_under_inversion():
+    assert ecmwf.stratus_top({1000: (110, 1, 98), 925: (780, 0.5, 95), 850: (1480, 6, 40)}) == 1130
+    assert ecmwf.stratus_top({1000: (110, 5, 98), 925: (780, 0, 50), 850: (1480, -6, 40)}) is None  # no inversion
+
+
+def test_deaccumulate():
+    assert list(regional_models.deaccumulate([0, 0.5, 0.5, 2.0])) == [0, 0.5, 0, 1.5]
+    assert list(regional_models.deaccumulate([0.2, 0, 1.0, 0.3])) == [0.2, 0, 1.0, 0.3]
+
+
+def test_geosphere_parsing():
+    meta = {"parameters": [{"name": "t2m", "long_name": "2m temperature"}, {"name": "rr_acc", "long_name": "accumulated precipitation"},
+                           {"name": "ugust", "long_name": "u gust"}, {"name": "vgust", "long_name": "v gust"}]}
+    pm = regional_models.geosphere_params(meta)
+    assert pm["T"] == "t2m" and pm["P"] == "rr_acc" and pm["gust_u"] == "ugust"
+    js = {"timestamps": ["2026-12-16T00:00+00:00", "2026-12-16T01:00+00:00"],
+          "features": [{"properties": {"parameters": {"t2m": {"data": [1.0, 2.0]}, "rr_acc": {"data": [0.0, 1.5]}, "ugust": {"data": [3, 4]}, "vgust": {"data": [4, 3]}}}}]}
+    out = regional_models.parse_geosphere(js, pm, ["SMA"])
+    assert out["SMA"]["T"] == [1.0, 2.0] and out["SMA"]["P"] == [0.0, 1.5] and out["SMA"]["gust"] == [18, 18]
+
+
+def test_local_forecast_point_ids():
+    pts = pd.DataFrame({"point_id": [1, 2, 3, 4], "point_type_id": [1, 1, 2, 2], "station_abbr": ["SMA", "XXX", None, None],
+                        "postal_code": [None, None, 1700, 3954], "point_coordinates_wgs84_lat": [47.4, 46, 46.8, 46.38], "point_coordinates_wgs84_lon": [8.6, 7, 7.16, 7.63]})
+    ids = local_forecast.point_ids(pts)
+    assert ids[(1, 1)] == "SMA" and ids[(2, 3)] == "FRI" and ids[(2, 4)] == "LKB" and (1, 2) not in ids
+
+
+def test_europe_map_renders(tmp_path):
+    lat = np.arange(68, 32.9, -1.0)
+    lon = np.arange(-20, 40.1, 1.0)
+    X, Y = np.meshgrid(lon, lat)
+    f = {("msl", 0, 6): 101300 + 0 * X, ("u", 250, 6): 40 + 0 * X, ("v", 250, 6): 0 * X}
+    assert ecmwf.render(f, lat, lon, 6, "mslp_jet", tmp_path / "m.png") and (tmp_path / "m.png").stat().st_size > 1000
+    assert not ecmwf.render(f, lat, lon, 6, "t2m", tmp_path / "t.png")

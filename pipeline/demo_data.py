@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from geo import CITIES, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN, ch_mask, draw_map, target_grid, wgs84_to_lv95  # noqa: E402
+from geo import CITIES, PLACES, point, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN, ch_mask, draw_map, target_grid, wgs84_to_lv95  # noqa: E402
 from ogd import r1, save_json  # noqa: E402
 
 rng = np.random.default_rng(16)
@@ -103,7 +103,7 @@ def sounding():
     zero = [round(float(np.interp(0, T[::-1][T[::-1] > -60], z[::-1][T[::-1] > -60])))]
     lev = lambda pp, v: r1(np.interp(-pp, -p, v))
     return {"p": [r1(v) for v in p], "z": [r1(v, 0) for v in z], "T": [r1(v) for v in T], "Td": [r1(v) for v in Td], "ws": [r1(v) for v in ws],
-            "wd": [r1(v, 0) for v in wd], "zero": [2190], "inv": {"dT": 6.5, "base": 900, "top": 1150}, "T850": lev(850, T), "T500": lev(500, T),
+            "wd": [r1(v, 0) for v in wd], "zero": [2190], "inv": {"dT": 6.5, "base": 900, "top": 1150}, "moist_top": 910, "T850": lev(850, T), "T500": lev(500, T),
             "z500": lev(500, z), "ws300": lev(300, ws), "sfcz": 491, "time": NOW.replace(hour=0).isoformat(), "file": "exemple"}
 
 
@@ -113,8 +113,8 @@ def local_forecast():
     fh = np.arange(len(hrs))
     front = 60  # hours until the front
     pts = []
-    for ab in [s[0] for s in STATIONS]:
-        z = ALT[ab]
+    for ab in [s[0] for s in STATIONS] + [p[0] for p in PLACES]:
+        z = ALT.get(ab) or point(ab)[4]
         south = ab in SOUTH
         base = 1.2 - 0.0058 * (z - 400) + (2 if south else 0)
         amp = 2 if z < 1000 and not south else 5
@@ -197,14 +197,116 @@ def climate():
             "warmest": [[int(k), r1(v, 2)] for k, v in sorted(full.items(), key=lambda kv: -kv[1])[:5]]}
 
 
-def build(out: Path):
+def ecmwf_demo(lf, site: Path):
+    """IFS/AIFS-like series from the local forecast with model-specific offsets, plus synthetic Europe maps."""
+    import ecmwf
+
+    pts = {p["a"]: p for p in lf["points"]}
+    t0 = datetime.fromisoformat(lf["run"]).replace(hour=0)
+    out = {"products": ecmwf.PRODUCTS, "models": {}, "points": {}}
+    lat = np.arange(68, 32.9, -0.5)
+    lon = np.arange(-20, 40.1, 0.5)
+    X, Y = np.meshgrid(lon, lat)
+    for key, dT, wet in (("ifs", 0.4, 1.0), ("aifs", -0.3, 0.8)):
+        series = {}
+        for code in CITIES:
+            p = pts[code]
+            hrs = list(range(0, 241, 6))
+            T, P = [], []
+            for h in hrs:
+                k = min(h, len(p["T"]) - 1)
+                T.append(r1((p["T"][k] if h < len(p["T"]) else p["T"][-1] - 0.02 * (h - len(p["T"]))) + dT + 0.6 * np.sin(h / 17)))
+                P.append(r1(sum(x or 0 for x in p["rr"][max(0, h - 6):h]) * wet if h < len(p["rr"]) else (0.4 if 170 < h < 200 else 0)))
+            series[code] = {"t": [(t0 + timedelta(hours=h)).isoformat() for h in hrs], "T": T, "P": P, "wind": [r1(15 + 5 * np.sin(h / 9), 0) for h in hrs]}
+        out["points"][key] = series
+        frames = {pr: [] for pr in ecmwf.PRODUCTS}
+        for st in range(0, 145, 12):
+            ph = st / 24 * 0.6
+            cx = -5 + st * 0.12
+            msl = 101300 - 2600 * np.exp(-(((X - cx) / 9) ** 2 + ((Y - 57) / 6) ** 2)) + 1800 * np.exp(-(((X - 15) / 12) ** 2 + ((Y - 45) / 8) ** 2))
+            f = {("msl", 0, st): msl, ("2t", 0, st): 273.15 + 22 - 0.55 * (Y - 30) - 4 * np.exp(-(((X - cx) / 10) ** 2)) * (st > 40) + dT,
+                 ("tp", 0, st): np.clip(0.004 * st / 24 * np.exp(-(((X - cx - 4) / 5) ** 2 + ((Y - 50 + 0.3 * (X - cx)) / 4) ** 2)) * wet, 0, None) + 0.0005 * st / 24,
+                 ("tp", 0, st - 6): np.clip(0.004 * (st - 6) / 24 * np.exp(-(((X - cx - 4) / 5) ** 2 + ((Y - 50 + 0.3 * (X - cx)) / 4) ** 2)) * wet, 0, None) + 0.0005 * (st - 6) / 24,
+                 ("u", 250, st): 25 + 45 * np.exp(-((Y - 48 - 4 * np.sin((X - cx) / 9 + ph)) / 4) ** 2), ("v", 250, st): 12 * np.cos((X - cx) / 9 + ph) * np.exp(-((Y - 48) / 6) ** 2),
+                 ("t", 850, st): 273.15 + 14 - 0.7 * (Y - 30) + 3 * np.sin((X - cx) / 10 + ph) + dT, ("gh", 500, st): 5800 - 9 * (Y - 30) * 10 / 9 * 1.0 + 60 * np.sin((X - cx) / 10 + ph) - 90 * np.exp(-(((X - cx) / 8) ** 2 + ((Y - 58) / 6) ** 2))}
+            for pr in ecmwf.PRODUCTS:
+                if ecmwf.render(f, lat, lon, st, pr, site / "maps" / key / f"{pr}_{st:03d}.png"):
+                    frames[pr].append(st)
+        out["models"][key] = {"name": ecmwf.MODELS[key][1], "ref": t0.isoformat(), "frames": frames}
+    hrs = list(range(0, 73, 6))
+    out["inversion"] = {"t": [(t0 + timedelta(hours=h)).isoformat() for h in hrs], "top": [r1(1100 + 60 * np.sin(h / 10), 0) if h < 54 else None for h in hrs],
+                        "dT_850_925": [r1(5 - h / 15) for h in hrs]}
+    EE, NN, glat, glon = target_grid(2000)
+    a = alps(EE, NN)
+    levels = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
+    colors = ["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"]
+    ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+    sm = 0.22 + 0.12 * a + 0.02 * np.sin(EE / 40000)
+    out["soil"] = {"ref": t0.isoformat(), "resol": "0p1", "param": "vsw", "levels": levels, "colors": colors,
+                   "now_png": draw_map(sm, ext, levels=levels, colors=colors, label="m3/m3"),
+                   "d5_png": draw_map(0.25 + 0.06 * a + 0.01, ext, levels=[0.15, 0.20, 0.23, 0.245, 0.255, 0.27, 0.30, 0.35], colors=["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"], label="d"),
+                   "points": {c: [r1(0.24 + 0.08 * (point(c)[4] > 1000), 3), r1(0.27 + 0.08 * (point(c)[4] > 1000), 3)] for c in CITIES}}
+    return out
+
+
+def regional_demo(lf):
+    pts = {p["a"]: p for p in lf["points"]}
+    out = {}
+    for key, name, dT, n in (("arome", "AROME France (Météo-France)", -0.8, 51), ("claef", "C-LAEF (GeoSphere Austria, famille ALADIN)", 0.3, 60)):
+        out[key] = {"name": name, "ref": lf["run"], "points": {c: {"t": pts[c]["t"][:n], "T": [r1(v + dT + 0.3 * np.sin(i / 5)) for i, v in enumerate(pts[c]["T"][:n])],
+                                                                  "P": [r1(v * (1.2 if key == "arome" else 0.9)) for v in pts[c]["rr"][:n]], "gust": pts[c]["gust"][:n]} for c in CITIES}}
+    return out
+
+
+def nowcast_demo(site: Path):
+    import nowcast
+
+    EE, NN, *_ = target_grid(1000)
+    ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+    e0, n0 = wgs84_to_lv95(46.6, 6.4)
+    frames, obs = [], []
+    for k in range(7):
+        f = 4 * np.exp(-(((EE - e0 - 4000 * k) / 30000) ** 2 + ((NN - n0 - 1500 * k) / 18000) ** 2)) + 1.5 * np.exp(-(((EE - e0 - 4000 * k + 60000) / 15000) ** 2 + ((NN - n0 - 1500 * k + 20000) / 12000) ** 2))
+        obs.append(np.where(f > 0.1, f, 0))
+    R = np.stack(obs)
+    Rf = nowcast.extrapolate(R, 24)
+    d = site / "nowcast"
+    d.mkdir(parents=True, exist_ok=True)
+    t0 = NOW.replace(minute=0)
+    for k in range(4):
+        idx = 3 + k
+        nowcast._save(draw_map(np.where(R[idx] > 0.1, R[idx], np.nan), ext, levels=nowcast.LEVELS, colors=nowcast.COLORS, label="mm/h"), d / f"obs_{k}.png")
+        frames.append({"t": (t0 - timedelta(minutes=5 * (3 - k))).isoformat(), "kind": "obs", "png": f"nowcast/obs_{k}.png"})
+    for m in range(2, 24, 3):
+        name = f"fc_{(m + 1) * 5:03d}.png"
+        nowcast._save(draw_map(np.where(Rf[m] > 0.1, Rf[m], np.nan), ext, levels=nowcast.LEVELS, colors=nowcast.COLORS, label="mm/h"), d / name)
+        frames.append({"t": (t0 + timedelta(minutes=5 * (m + 1))).isoformat(), "kind": "fc", "png": f"nowcast/{name}"})
+    pts = {}
+    for c in CITIES:
+        j, i = nowcast.point_index(ext, R.shape[1:], point(c)[2], point(c)[3])
+        pts[c] = {"now": r1(R[-1][j, i]), "fc": [r1(Rf[m][j, i]) for m in range(24)]}
+    return {"t0": t0.isoformat(), "step_min": 5, "frames": frames, "points": pts, "levels": nowcast.LEVELS, "colors": nowcast.COLORS}
+
+
+def fog_demo():
+    import fog
+
+    hs = list(range(0, 73, 3))
+    base = {"Bassin lémanique": 70, "Plateau ouest": 92, "Plateau central": 88, "Plateau est": 80, "Bâle et Rhin": 55, "Valais central": 15, "Tessin, plaine de Magadino": 10}
+    regions = {r: [r1(max(0, min(100, b * (1 - max(0, h - 54) / 18) + 8 * np.sin(h / 4) + rng.normal(0, 3))), 0) for h in hs] for r, b in base.items()}
+    return {"ref": NOW.replace(hour=6, minute=0).isoformat(), "h": hs, "regions": regions, "members": 21, "threshold": fog.THRESH}
+
+
+def build(out: Path, site: Path | None = None):
+    site = site or out.parent.parent / "_site"
     key = key_stations()
     lf = local_forecast()
-    brief = {"meta": {"built": NOW.isoformat(), "demo": True, "status": {k: "exemple" for k in ("now", "key", "radar", "sounding", "local", "icon", "climate")}},
+    brief = {"meta": {"built": NOW.isoformat(), "demo": True, "status": {k: "exemple" for k in ("now", "key", "radar", "sounding", "local", "icon", "climate", "ecmwf", "arome", "claef", "nowcast", "fog")}},
              "now": now_points(key), "key": key, "radar": radar(), "sounding": sounding(), "local": lf, "icon": icon(lf), "climate": climate(),
+             "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(),
              "verify": {"lead": [1, 2, 3, 4, 5, 6, 7, 8], "mae": [0.9, 1.1, 1.3, 1.6, 1.8, 2.1, 2.3, 2.6], "n": [210] * 8, "bias": -0.2, "days": 30}}
     save_json(brief, out)
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1] if len(sys.argv) > 1 else "dashboard_data/brief.json"))
+    build(Path(sys.argv[1] if len(sys.argv) > 1 else "dashboard_data/brief.json"), Path(sys.argv[2]) if len(sys.argv) > 2 else None)

@@ -34,7 +34,29 @@ STATIONS = [
     ("SAE", "Säntis", 47.249, 9.343, 2502, "Sommet"),
     ("JUN", "Jungfraujoch", 46.548, 7.985, 3571, "Sommet"),
 ]
-CITIES = ["GVE", "BER", "BAS", "SMA", "LUZ", "SIO", "CHU", "LUG", "DAV"]  # forecast points shown first
+# Towns without a SwissMetNet station: local forecasts by postal code (point_type_id = 2)
+PLACES = [
+    # code, name, lat, lon, alt, postal code
+    ("FRI", "Fribourg", 46.806, 7.161, 630, 1700),
+    ("LKB", "Leukerbad", 46.379, 7.627, 1411, 3954),
+    ("CRM", "Crans-Montana", 46.311, 7.480, 1500, 3963),
+]
+# Forecast points, in the order of the page's tables
+CITIES = ["GVE", "PAY", "NEU", "FRI", "BER", "BAS", "SMA", "LUZ", "SIO", "CRM", "LKB", "CHU", "LUG", "DAV"]
+
+
+def point(code: str):
+    """(code, name, lat, lon, alt) for a station or a place."""
+    for s in STATIONS:
+        if s[0] == code:
+            return s[:5]
+    for s in PLACES:
+        if s[0] == code:
+            return s[:5]
+    raise KeyError(code)
+
+
+EUROPE = json.loads((Path(__file__).resolve().parent.parent / "geo" / "europe.json").read_text())
 
 
 def wgs84_to_lv95(lat, lon):

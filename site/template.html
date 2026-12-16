@@ -13,7 +13,7 @@
    COLOUR white, black, Swiss signal red for warm and attention, a deep blue for cold and wet, one grey; night #0e0e0e
    TYPE   Archivo wide 800 for titles and figures, Archivo for text
    LAYOUT laptop: title and findings across the top, figure row, then full-width bands; phone: title, figures, charts stacked */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);--mute:light-dark(#5c5c5c,#a8a8a8);--rule:light-dark(#d9d9d9,#2e2e2e);--soft:light-dark(#f3f3f3,#181818);--red:light-dark(#e4002b,#ff4d5e);--blue:light-dark(#1f5fa8,#6aa6e8);--blue2:light-dark(#9cc3e6,#2d4f75)}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);--mute:light-dark(#5c5c5c,#a8a8a8);--rule:light-dark(#d9d9d9,#2e2e2e);--soft:light-dark(#f3f3f3,#181818);--red:light-dark(#e4002b,#ff4d5e);--blue:light-dark(#1f5fa8,#6aa6e8);--blue2:light-dark(#9cc3e6,#2d4f75);--sun:#f2b705;--sunbar:light-dark(#e0a800,#f2b705)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:64px}
@@ -90,6 +90,22 @@ td.r,th.r{text-align:right;white-space:nowrap}
 .stat b{display:block;font:800 26px/1.1 Archivo,sans-serif;font-stretch:112%;white-space:nowrap}
 .stat span{font-size:14px;color:var(--mute)}
 details{margin-top:14px}
+.player{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0}
+.player input[type=range]{flex:1 1 220px;accent-color:var(--red);min-height:44px}
+.player .when{font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chips button{font:600 14px Archivo,sans-serif;min-height:36px;padding:0 10px;border:1px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.chips button[aria-pressed=false]{opacity:.45}
+.chips i{display:inline-block;width:14px;height:4px}
+.fogg{display:grid;gap:2px;font-size:12px;font-variant-numeric:tabular-nums}
+.fogg div{padding:3px 1px;text-align:center;white-space:nowrap}
+.fogg .n{text-align:left;font-weight:600;font-size:13px}
+.fogg .h{color:var(--mute)}
+.cams{display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:10px;margin-top:14px}
+.cams a{display:block;border-top:2px solid var(--ink);padding:8px 0;text-decoration:none}
+.cams b{display:block}
+.cams span{font-size:14px;color:var(--mute)}
+.unav{font-size:15px;color:var(--mute);background:var(--soft);padding:12px 14px}
 summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .src li{margin-bottom:6px}
 footer{font-size:14px;color:var(--mute)}
@@ -105,15 +121,31 @@ footer{font-size:14px;color:var(--mute)}
   <p class="lede" id="lede">Chargement des données…</p>
   <div class="figs" id="figs"></div>
 </div></header>
-<nav class="nav" aria-label="Sections"><a href="#prevision">Prévisions</a><a href="#ensemble">Ensemble ICON</a><a href="#maintenant">Maintenant</a><a href="#semaine">Sept derniers jours</a><a href="#radar">Radar</a><a href="#atmosphere">Atmosphère</a><a href="#climat">Climat</a><a href="#sources">Sources</a></nav>
+<nav class="nav" aria-label="Sections"><a href="#prevision">Prévisions</a><a href="#nowcast">Nowcasting</a><a href="#ensemble">Ensemble ICON</a><a href="#europe">Cartes Europe</a><a href="#brouillard">Brouillard</a><a href="#maintenant">Maintenant</a><a href="#semaine">Sept derniers jours</a><a href="#radar">Radar</a><a href="#sol">Humidité du sol</a><a href="#atmosphere">Atmosphère</a><a href="#climat">Climat</a><a href="#webcams">Webcams</a><a href="#sources">Sources</a></nav>
 
 <section class="band" id="prevision"><div class="wrap">
   <h2 id="hFc">Les neuf prochains jours</h2>
-  <p class="lead">Prévisions locales de MétéoSuisse, qui combinent les modèles, l'ensemble et les observations. Les chiffres bleus donnent la pluie attendue et, entre parenthèses, la fourchette de 10 à 90 %. Cliquez une ville pour son météogramme.</p>
-  <div class="scroll" style="margin-top:14px"><table class="tt" id="tt"></table></div>
+  <p class="lead" id="ttLead">Prévisions locales de MétéoSuisse, qui combinent les modèles, l'ensemble et les observations. Les chiffres bleus donnent la pluie attendue et, entre parenthèses, la fourchette de 10 à 90 %. Cliquez une ville pour son météogramme.</p>
+  <div class="ctrl"><label for="src" class="note">Prévision affichée</label><select id="src"></select><span class="note" id="srcInfo"></span></div>
+  <div class="scroll" style="margin-top:6px"><table class="tt" id="tt"></table></div>
   <div class="ctrl" style="margin-top:22px"><label for="city" class="note">Ville</label><select id="city"></select><span class="note" id="cityInfo"></span></div>
   <div class="key"><span><i style="background:var(--red)"></i>Prévision locale, médiane</span><span><i style="background:var(--red);opacity:.2;height:10px"></i>10–90 %</span><span><i style="background:var(--mute);height:1px"></i>Membres ICON-CH2-EPS</span><span><i style="background:var(--blue)"></i>Pluie horaire</span><span><i style="background:var(--blue2);height:10px"></i>90 %</span></div>
   <div class="fig" style="min-height:560px"><svg id="sMeteo"></svg></div>
+  <h3 style="margin-top:26px">Comparer les modèles pour la même ville</h3>
+  <p class="note">Température à 2 m et pluie cumulée de chaque modèle à la maille la plus proche, sans correction d'altitude. Touchez un modèle pour l'afficher ou le masquer.</p>
+  <div class="chips" id="cmpChips"></div>
+  <div class="fig" style="min-height:420px"><svg id="sCmp"></svg></div>
+</div></section>
+
+<section class="band" id="nowcast"><div class="wrap">
+  <h2>Les deux prochaines heures</h2>
+  <p class="lead" id="ncLead"></p>
+  <div class="grid2" style="align-items:start">
+    <div><div class="player"><button class="btn" id="ncPlay" style="border:1px solid var(--ink)">▶</button><input type="range" id="ncT" min="0" value="0" aria-label="Image"><span class="when" id="ncWhen"></span></div>
+      <img class="mapimg" id="ncImg" alt="Radar observé et extrapolé"><div class="legend" id="legNc"></div></div>
+    <div><h3>Intensité attendue près des villes, mm/h</h3><div class="scroll"><div class="fogg" id="ncGrid"></div></div>
+      <p class="note" style="margin-top:10px">Les quatre premières images sont observées par les radars de MétéoSuisse ; les suivantes déplacent la dernière image le long du mouvement des échos (flux optique). Cette extrapolation ne fait ni naître ni mourir les averses : au-delà d'une heure, et en montagne, elle perd vite en qualité.</p></div>
+  </div>
 </div></section>
 
 <section class="band" id="ensemble"><div class="wrap">
@@ -139,6 +171,26 @@ footer{font-size:14px;color:var(--mute)}
       <h3 style="margin-top:14px">Erreur des prévisions passées</h3>
       <p class="note" id="verNote"></p>
       <div class="rows" id="ver"></div></div>
+  </div>
+</div></section>
+
+<section class="band" id="europe"><div class="wrap">
+  <h2>La situation sur l'Europe</h2>
+  <p class="lead" id="euLead"></p>
+  <div class="ctrl"><label for="euModel" class="note">Modèle</label><select id="euModel"></select><div class="seg" id="euProd" role="group" aria-label="Carte"></div></div>
+  <div class="player"><button class="btn" id="euPlay" style="border:1px solid var(--ink)">▶</button><input type="range" id="euT" min="0" value="0" aria-label="Échéance"><span class="when" id="euWhen"></span></div>
+  <img class="mapimg" id="euImg" alt="Carte de prévision sur l'Europe" style="max-width:980px">
+  <p class="note" id="euNote"></p>
+</div></section>
+
+<section class="band" id="brouillard"><div class="wrap">
+  <h2>Brouillard et stratus</h2>
+  <p class="lead" id="fogLead"></p>
+  <div class="scroll"><div class="fogg" id="fogGrid"></div></div>
+  <div class="legend" id="legFog" style="margin-top:8px"></div>
+  <div class="grid2">
+    <div class="panel"><h3>Altitude du sommet</h3><div class="stat" id="fogStat"></div><p class="note">Mesure : radiosondage de Payerne, sommet de la couche saturée sous l'inversion. Prévision : IFS, humidité et température à 1000, 925, 850 et 700 hPa au-dessus du Plateau ; une estimation grossière, à environ 300 m près.</p></div>
+    <div class="panel"><h3>Sommet prévu par IFS</h3><div class="fig" style="min-height:220px"><svg id="sFogTop"></svg></div></div>
   </div>
 </div></section>
 
@@ -170,6 +222,16 @@ footer{font-size:14px;color:var(--mute)}
   <div><div class="stat" id="radStat"></div><p class="note">CombiPrecip combine les cinq radars en bande C de MétéoSuisse avec les pluviomètres automatiques. Les cumuls horaires sont recalculés huit jours plus tard avec les données contrôlées ; la semaine affichée utilise la version en temps réel.</p></div></div>
 </div></section>
 
+<section class="band" id="sol"><div class="wrap">
+  <h2>Humidité du sol</h2>
+  <p class="lead" id="soilLead"></p>
+  <div class="grid3">
+    <div class="panel"><h3>Maintenant, couche 0–7 cm</h3><img class="mapimg" id="soilNow" alt="Humidité du sol"><div class="legend" id="legSoil"></div></div>
+    <div class="panel"><h3>Évolution sur 5 jours</h3><img class="mapimg" id="soilD5" alt="Évolution de l'humidité du sol"><p class="note">Brun : le sol s'assèche ; vert-bleu : il s'humidifie.</p></div>
+    <div class="panel"><h3>Aux villes, m³/m³</h3><div class="scroll"><table id="soilTab"></table></div></div>
+  </div>
+</div></section>
+
 <section class="band" id="atmosphere"><div class="wrap">
   <h2 id="hAtm">L'atmosphère au-dessus de Payerne</h2>
   <p class="lead" id="atmLead"></p>
@@ -191,6 +253,12 @@ footer{font-size:14px;color:var(--mute)}
   </div>
 </div></section>
 
+<section class="band" id="webcams"><div class="wrap">
+  <h2>Voir les conditions en direct</h2>
+  <p class="lead">Webcams publiques choisies pour vérifier la prévision : les sommets du Jura et des Préalpes montrent si l'on est au-dessus de la mer de brouillard. Les liens ouvrent les sites de leurs exploitants.</p>
+  <div class="cams" id="cams"></div>
+</div></section>
+
 <section class="band" id="sources"><div class="wrap grid2">
   <div><h2>Sources</h2>
     <ul class="src">
@@ -199,6 +267,8 @@ footer{font-size:14px;color:var(--mute)}
       <li>Climat : séries homogènes Swiss NBCN, <code>ch.meteoschweiz.ogd-nbcn</code> (écarts à la norme 1991–2020).</li>
       <li>Radar : CombiPrecip et PRECIP, <code>ch.meteoschweiz.ogd-radar-precip</code> (ODIM HDF5, LV95).</li>
       <li>Prévisions : prévisions locales, <code>ch.meteoschweiz.ogd-local-forecasting</code> ; modèles ICON-CH1-EPS et ICON-CH2-EPS, <code>ch.meteoschweiz.ogd-forecasting-icon-ch1/2</code>.</li>
+      <li>Modèles européens : IFS et AIFS Single, données ouvertes de l'ECMWF (CC BY 4.0) ; AROME France, Météo-France (données publiques, licence Etalab) ; C-LAEF, GeoSphere Austria Data Hub (CC BY 4.0).</li>
+      <li>Nowcasting : images PRECIP de MétéoSuisse, extrapolées par flux optique (calcul propre à cette page).</li>
       <li>Frontières et lacs : Natural Earth (domaine public).</li>
     </ul>
     <p>Source : MétéoSuisse. Données ouvertes (OGD) téléchargées par l'API STAC de data.geo.admin.ch, documentées sur <a href="https://opendatadocs.meteoswiss.ch/">opendatadocs.meteoswiss.ch</a>. Cette page n'est pas un produit officiel de MétéoSuisse ; pour les alertes, voir meteosuisse.ch.</p></div>
@@ -225,6 +295,7 @@ const num = (v, nd = 1, sign = false) => { if (v == null || isNaN(v)) return '�
 const mean = (a) => { const b = a.filter((x) => x != null && !isNaN(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
 const sum = (a) => a.reduce((s, x) => s + (x || 0), 0);
 const ST = {}; for (const s of G.stations) ST[s[0]] = { a: s[0], n: s[1], lat: s[2], lon: s[3], z: s[4], reg: s[5] };
+for (const s of G.places) ST[s[0]] = { a: s[0], n: s[1], lat: s[2], lon: s[3], z: s[4], reg: '' };
 const CITIES = G.cities;
 const KEY = {}; for (const k of B.key || []) KEY[k.a] = k;
 const LF = {}; for (const p of (B.local && B.local.points) || []) LF[p.a] = p;
@@ -238,15 +309,20 @@ function cat(code, txt) {
   if (/pluie|averse/.test(t)) return 'rain'; if (/brouillard|stratus/.test(t)) return 'fog';
   if (/très nuageux|couvert|^nuageux|nuages élevés/.test(t)) return 'cloud'; if (/en partie|passages|éclaircies/.test(t)) return 'part'; return code ? 'sun' : 'none';
 }
-function icon(c, s = 36) {
-  const k = C();
-  const rays = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const r = a * Math.PI / 180; return `<line x1="${13 + 8.5 * Math.cos(r)}" y1="${13 + 8.5 * Math.sin(r)}" x2="${13 + 11 * Math.cos(r)}" y2="${13 + 11 * Math.sin(r)}" stroke="${k.red}" stroke-width="2" stroke-linecap="round"/>`; }).join('');
-  const sun = `<circle cx="13" cy="13" r="6" fill="${k.red}"/>` + rays, bigsun = `<g transform="translate(6,6)">${sun}</g>`;
+function icon(c, s = 36, rr = null) {
+  const k = C(), SUN = '#f2b705';
+  // intensity from the day's precipitation: light < 2 mm, moderate 2-10 mm, heavy > 10 mm
+  const lvl = rr == null ? 2 : rr > 10 ? 3 : rr >= 2 ? 2 : 1;
+  const cl = lvl === 3 ? '#4d5560' : k.mute;
+  const rays = [0, 45, 90, 135, 180, 225, 270, 315].map((a) => { const r = a * Math.PI / 180; return `<line x1="${13 + 8.5 * Math.cos(r)}" y1="${13 + 8.5 * Math.sin(r)}" x2="${13 + 11 * Math.cos(r)}" y2="${13 + 11 * Math.sin(r)}" stroke="${SUN}" stroke-width="2" stroke-linecap="round"/>`; }).join('');
+  const sun = `<circle cx="13" cy="13" r="6" fill="${SUN}"/>` + rays, bigsun = `<g transform="translate(6,6)">${sun}</g>`;
   const cloud = (dx, dy, f) => `<path transform="translate(${dx},${dy})" d="M7,22h19a6,6 0 0 0 0.5-12a8.5,8.5 0 0 0-16-1.5a6.8,6.8 0 0 0-3.5,13.5z" fill="${f}" stroke="var(--bg)" stroke-width="1.5"/>`;
-  const drops = (snow) => [0, 1, 2].map((i) => snow ? `<circle cx="${13 + i * 6}" cy="${32 - (i % 2) * 2}" r="1.9" fill="${k.blue}"/>` : `<line x1="${14 + i * 6}" y1="28" x2="${12 + i * 6}" y2="34" stroke="${k.blue}" stroke-width="2.2" stroke-linecap="round"/>`).join('');
+  const xs = [[19], [15, 23], [12, 19, 26]][lvl - 1];
+  const drop = (x, i) => `<line x1="${x + 1.5}" y1="${27 + (i % 2) * 2}" x2="${x - 1}" y2="${33 + (i % 2) * 2}" stroke="${k.blue}" stroke-width="${lvl === 3 ? 2.8 : 2.2}" stroke-linecap="round"/>`;
+  const flake = (x, i) => `<g transform="translate(${x},${30 + (i % 2) * 3})" stroke="${k.blue}" stroke-width="1.6" stroke-linecap="round"><line x1="-3" y1="0" x2="3" y2="0"/><line x1="-1.5" y1="-2.6" x2="1.5" y2="2.6"/><line x1="-1.5" y1="2.6" x2="1.5" y2="-2.6"/></g>`;
   const body = { sun: bigsun, part: sun + cloud(6, 9, k.mute), cloud: cloud(2, 4, k.mute), fog: [0, 1, 2, 3].map((i) => `<line x1="${6 + (i % 2) * 3}" y1="${11 + i * 5.5}" x2="${31 - (i % 2) * 3}" y2="${11 + i * 5.5}" stroke="${k.mute}" stroke-width="2.6" stroke-linecap="round"/>`).join(''),
-    rain: cloud(2, 0, k.mute) + drops(false), snow: cloud(2, 0, k.mute) + drops(true), sleet: cloud(2, 0, k.mute) + `<line x1="14" y1="28" x2="12" y2="34" stroke="${k.blue}" stroke-width="2.2" stroke-linecap="round"/><circle cx="19" cy="31" r="1.9" fill="${k.blue}"/><line x1="26" y1="28" x2="24" y2="34" stroke="${k.blue}" stroke-width="2.2" stroke-linecap="round"/>`,
-    storm: cloud(2, 0, k.mute) + `<path d="M20,23l-4,6h4l-3,6" stroke="${k.red}" stroke-width="2.2" fill="none" stroke-linejoin="round"/>`, none: '' }[c];
+    rain: cloud(2, 0, cl) + xs.map(drop).join(''), snow: cloud(2, 0, cl) + xs.map(flake).join(''), sleet: cloud(2, 0, cl) + xs.map((x, i) => (i % 2 ? flake(x, i) : drop(x, i))).join(''),
+    storm: cloud(2, 0, '#4d5560') + `<path d="M20,23l-4,6h4l-3,6" stroke="${SUN}" stroke-width="2.4" fill="none" stroke-linejoin="round"/>`, none: '' }[c];
   return `<svg width="${s}" height="${s}" viewBox="0 0 38 38" aria-hidden="true">${body}</svg>`;
 }
 
@@ -301,20 +377,55 @@ const nice = (lo, hi, n = 4) => { const st = Math.pow(10, Math.floor(Math.log10(
 
 // ---------------------------------------------------------------- 9-day timetable
 let city = CITIES.find((a) => LF[a]) || CITIES[0];
+const cmpOn = {};
+const E = B.ecmwf && !B.ecmwf.error ? B.ecmwf : null;
+const MODELS = [
+  { id: 'local', name: 'Prévision locale MétéoSuisse', col: '--red' }, { id: 'icon', name: 'ICON-CH2-EPS, médiane', col: '--ink' },
+  { id: 'ifs', name: 'IFS, ECMWF', col: '#1f5fa8' }, { id: 'aifs', name: 'AIFS, ECMWF (IA)', col: '#0f8b8d' },
+  { id: 'arome', name: 'AROME France', col: '#7a3fb0' }, { id: 'claef', name: 'C-LAEF, GeoSphere (ALADIN)', col: '#d07000' },
+];
+const colOf = (m) => m.col.startsWith('--') ? css.getPropertyValue(m.col).trim() : m.col;
+function series(id, a) {
+  const ts = (arr) => arr.map((x) => new Date(x).getTime());
+  if (id === 'local') { const p = LF[a]; return p && p.t.length ? { t: ts(p.t), T: p.T, P: p.rr, dt: 1 } : null; }
+  if (id === 'icon') { if (!ch2 || !ch2.plumes[a]) return null; const pl = ch2.plumes[a], Pc = pl.P.q50; return { t: pl.T.h.map((h) => ch2ref.getTime() + h * 3.6e6), T: pl.T.q50, P: Pc.map((v, i) => (i ? Math.max(0, v - Pc[i - 1]) : 0)), dt: 6 }; }
+  if (id === 'ifs' || id === 'aifs') { const q = E && E.points && E.points[id] && E.points[id][a]; return q && q.t.length ? { t: ts(q.t), T: q.T, P: q.P, dt: 6 } : null; }
+  const r = B.regional && B.regional[id] && B.regional[id].points && B.regional[id].points[a];
+  return r && r.t.length ? { t: ts(r.t), T: r.T, P: r.P, dt: 1 } : null;
+}
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+function daily(sr) {
+  const d = {};
+  sr.t.forEach((t, i) => {
+    const kT = dayKey.format(new Date(t)), kP = dayKey.format(new Date(t - sr.dt * 1.8e6));
+    if (sr.T[i] != null) { d[kT] = d[kT] || { tx: -99, tn: 99, rr: 0 }; d[kT].tx = Math.max(d[kT].tx, sr.T[i]); d[kT].tn = Math.min(d[kT].tn, sr.T[i]); }
+    if (sr.P[i] != null && i > 0) { d[kP] = d[kP] || { tx: -99, tn: 99, rr: 0 }; d[kP].rr += sr.P[i]; }
+  });
+  return Object.entries(d).filter(([, v]) => v.tx > -99).map(([k, v]) => ({ d: k, tx: v.tx, tn: v.tn, rr: v.rr }));
+}
+let source = 'local';
+function catOf(d) { const c = cat(d.sym, d.txt); if (c !== 'none') return c; if (d.rr == null || d.rr < 0.3) return 'none'; const tm = (d.tx + d.tn) / 2; return tm <= 0.5 ? 'snow' : tm <= 2 ? 'sleet' : 'rain'; }
 function table() {
-  const p0 = LF[CITIES.find((a) => LF[a])];
-  if (!p0) { $('tt').innerHTML = '<tr><td>Prévisions locales indisponibles.</td></tr>'; return; }
-  const days = p0.daily.map((d) => d.d);
+  const avail = MODELS.filter((m) => CITIES.some((a) => series(m.id, a)));
+  if (!avail.find((m) => m.id === source)) source = avail.length ? avail[0].id : 'local';
+  $('src').innerHTML = avail.map((m) => `<option value="${m.id}" ${m.id === source ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  const rows = CITIES.map((a) => [a, source === 'local' ? (LF[a] && LF[a].daily) : (series(source, a) ? daily(series(source, a)) : null)]).filter(([, d]) => d && d.length);
+  if (!rows.length) { $('tt').innerHTML = '<tr><td>Prévisions indisponibles.</td></tr>'; return; }
+  const days = rows[0][1].map((d) => d.d).slice(0, 10);
+  $('srcInfo').textContent = source === 'local' ? '' : 'Symboles estimés à partir de la pluie et de la température seulement, sans nébulosité.';
   let h = `<thead><tr><th>Ville</th>${days.map((d) => `<th>${esc(fDay.format(new Date(d + 'T12:00:00Z')))}</th>`).join('')}</tr></thead><tbody>`;
-  for (const a of CITIES) {
-    const p = LF[a]; if (!p) continue;
-    h += `<tr data-a="${a}" class="${a === city ? 'sel' : ''}"><td>${esc(ST[a].n)}</td>` + p.daily.map((d) => {
+  for (const [a, dl] of rows) {
+    const by = {}; for (const d of dl) by[d.d] = d;
+    h += `<tr data-a="${a}" class="${a === city ? 'sel' : ''}"><td>${esc(ST[a].n)}</td>` + days.map((day) => {
+      const d = by[day]; if (!d) return '<td class="tn">–</td>';
       const rr = d.rr != null && d.rr >= 0.5 ? `${num(d.rr, 0)} mm${d.rr90 != null ? ` (${num(d.rr10, 0)}–${num(d.rr90, 0)})` : ''}` : d.rr90 >= 2 ? `0 (–${num(d.rr90, 0)})` : '';
-      return `<td title="${esc(d.txt)}">${icon(cat(d.sym, d.txt))}<div><span class="tx">${num(d.tx, 0)}°</span> <span class="tn">${num(d.tn, 0)}°</span></div><div class="rr">${rr}</div></td>`;
+      const c = catOf(d);
+      return `<td title="${esc(d.txt || '')}">${c === 'none' ? '<div style="height:36px"></div>' : icon(c, 36, d.rr)}<div><span class="tx">${num(d.tx, 0)}°</span> <span class="tn">${num(d.tn, 0)}°</span></div><div class="rr">${rr}</div></td>`;
     }).join('') + '</tr>';
   }
   $('tt').innerHTML = h + '</tbody>';
 }
+$('src').onchange = () => { source = $('src').value; table(); };
 $('tt').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-a]'); if (tr) { city = tr.dataset.a; $('city').value = city; table(); figs.forEach((f) => f()); } });
 $('city').innerHTML = CITIES.filter((a) => LF[a]).map((a) => `<option value="${a}">${esc(ST[a].n)}</option>`).join('');
 $('city').value = city;
@@ -323,7 +434,7 @@ $('city').onchange = () => { city = $('city').value; table(); figs.forEach((f) =
 // ---------------------------------------------------------------- meteogram
 fig('sMeteo', (s, W, H) => {
   const k = C(), p = LF[city]; if (!p) { s.innerHTML = ''; return; }
-  $('cityInfo').textContent = `${ST[city].z} m · prévision locale de ${fHM.format(new Date(B.local.run))}${ch2 ? ', ICON-CH2-EPS de ' + fDH.format(ch2ref) + ' h' : ''}`;
+  $('cityInfo').textContent = `${ST[city].z} m · prévision locale de ${fHM.format(new Date(B.local.run))}${ch2 ? ', ICON-CH2-EPS de ' + fDH.format(ch2ref) : ''}`;
   const narrow = W < 560, m = { l: 44, r: 12, t: 8 };
   const ts = p.t.map((t) => new Date(t).getTime()), t0 = ts[0], t1 = ts[ts.length - 1];
   const x = lin(t0, t1, m.l, W - m.r);
@@ -367,7 +478,7 @@ fig('sMeteo', (s, W, H) => {
 });
 
 // ---------------------------------------------------------------- ensemble maps
-const legend = (id, levels, colors, unit) => { $(id).innerHTML = colors.map((c, i) => `<span><i style="background:${c}"></i>${levels[i] >= 1e8 ? '' : num(levels[i], levels[i] < 1 ? 1 : 0)}${i === 0 ? ' ' + unit : ''}</span>`).join(''); };
+const legend = (id, levels, colors, unit) => { $(id).innerHTML = colors.map((c, i) => `<span><i style="background:${c}"></i>${levels[i] >= 1e8 ? '' : String(+levels[i].toFixed(levels[i] < 1 ? 2 : 0)).replace('.', ',')}${i === 0 ? ' ' + unit : ''}</span>`).join(''); };
 legend('legProb', G.prob_levels, G.prob_colors, '%'); legend('legPr', G.precip_levels, G.precip_colors, 'mm'); legend('legRad', G.precip_levels, G.precip_colors, 'mm');
 let dayI = 0, totV = 'day';
 if (ch2) {
@@ -407,6 +518,131 @@ fig('sSpread', (s, W, H) => {
     $('ver').innerHTML = v.lead.map((l, i) => `<div class="row"><div>${l === 0 ? 'Le jour même' : l === 1 ? '1 jour avant' : l + ' jours avant'}</div><div class="tr"><div class="b" style="width:${(v.mae[i] / mx) * 100}%;background:var(--ink)"></div></div><div class="v">${num(v.mae[i], 1)} °C</div></div>`).join('');
   } else $('verNote').textContent = "La vérification se remplit au fil des jours : chaque premier run de la journée est archivé, puis comparé aux mesures.";
 }
+
+// ---------------------------------------------------------------- model comparison
+function chips() {
+  $('cmpChips').innerHTML = MODELS.filter((m) => series(m.id, city)).map((m) => { if (cmpOn[m.id] == null) cmpOn[m.id] = true; return `<button data-m="${m.id}" aria-pressed="${cmpOn[m.id]}"><i style="background:${colOf(m)}"></i>${esc(m.name)}</button>`; }).join('') || '<span class="note">Aucun modèle disponible pour cette ville.</span>';
+}
+$('cmpChips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; cmpOn[b.dataset.m] = !cmpOn[b.dataset.m]; chips(); figs.forEach((f) => f()); };
+fig('sCmp', (s, W, H) => {
+  chips();
+  const k = C(), on = MODELS.filter((m) => cmpOn[m.id] && series(m.id, city)).map((m) => ({ m, sr: series(m.id, city) }));
+  if (!on.length) { s.innerHTML = ''; return; }
+  const m = { l: 44, r: 12, t: 10 }, t0 = Date.now() - 3.6e6, t1 = Math.min(t0 + 10 * 864e5, Math.max(...on.map((o) => o.sr.t[o.sr.t.length - 1])));
+  const x = lin(t0, t1, m.l, W - m.r), h1 = (H - 40) * 0.6, h2 = (H - 40) * 0.4 - 14, y2 = m.t + h1 + 14;
+  const Tall = on.flatMap((o) => o.sr.T.filter((v, i) => v != null && o.sr.t[i] >= t0 && o.sr.t[i] <= t1));
+  const tlo = Math.floor(Math.min(...Tall)) - 1, thi = Math.ceil(Math.max(...Tall)) + 1, yT = lin(tlo, thi, m.t + h1, m.t);
+  const cum = on.map((o) => { let c = 0; return o.sr.t.map((t, i) => { if (t > t0 && o.sr.P[i] != null) c += o.sr.P[i]; return t >= t0 ? c : null; }); });
+  const pmax = Math.max(5, ...cum.flat().filter((v) => v != null)), yP = lin(0, pmax * 1.1, y2 + h2, y2);
+  let g = '';
+  for (let t = Math.ceil(t0 / 864e5) * 864e5; t <= t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - 22}"/>` + (x(t + 432e5) < W - 20 ? `<text x="${x(t + 432e5)}" y="${H - 6}" text-anchor="middle">${esc(W < 560 ? fmt({ day: 'numeric' }).format(new Date(t + 432e5)) : fDay.format(new Date(t + 432e5)))}</text>` : '');
+  for (const v of nice(tlo, thi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${yT(v)}" y2="${yT(v)}"/><text x="${m.l - 6}" y="${yT(v) + 4}" text-anchor="end">${num(v, 0)}°</text>`;
+  for (const v of nice(0, pmax, 2)) g += `<text x="${m.l - 6}" y="${yP(v) + 4}" text-anchor="end">${num(v, 0)}</text>`;
+  on.forEach((o, n) => { const c = colOf(o.m), xs = o.sr.t.map(x), keep = (i) => o.sr.t[i] >= t0 && o.sr.t[i] <= t1;
+    g += `<path d="${path(xs, o.sr.T.map((v, i) => (keep(i) && v != null ? yT(v) : null)))}" fill="none" stroke="${c}" stroke-width="${o.m.id === 'local' ? 2.6 : 1.8}"/>`;
+    g += `<path d="${path(xs, cum[n].map((v, i) => (keep(i) && v != null ? yP(v) : null)))}" fill="none" stroke="${c}" stroke-width="${o.m.id === 'local' ? 2.6 : 1.8}"/>`; });
+  g += `<text x="${m.l + 4}" y="${m.t + 14}" class="lab">Température à 2 m</text><text x="${m.l + 4}" y="${y2 + 12}" class="lab">Pluie cumulée, mm</text>`;
+  s.innerHTML = g;
+});
+
+// ---------------------------------------------------------------- nowcast
+const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
+{
+  if (NC && NC.frames.length) {
+    legend('legNc', NC.levels, NC.colors, 'mm/h');
+    $('ncT').max = NC.frames.length - 1;
+    const obsN = NC.frames.filter((f) => f.kind === 'obs').length;
+    let i = obsN - 1, timer = null;
+    const show = () => { const f = NC.frames[i]; $('ncImg').src = f.png; $('ncT').value = i; $('ncWhen').textContent = `${fHM.format(new Date(f.t))} · ${f.kind === 'obs' ? 'observé' : 'prévu +' + Math.round((new Date(f.t) - new Date(NC.t0)) / 6e4) + ' min'}`; };
+    $('ncT').oninput = () => { i = +$('ncT').value; show(); };
+    $('ncPlay').onclick = () => { if (timer) { clearInterval(timer); timer = null; $('ncPlay').textContent = '▶'; return; } $('ncPlay').textContent = '❚❚'; timer = setInterval(() => { i = (i + 1) % NC.frames.length; show(); }, 700); };
+    show();
+    $('ncLead').textContent = `Dernière image radar : ${fHM.format(new Date(NC.t0))}. Extrapolation toutes les 5 minutes jusqu'à deux heures.`;
+    const steps = [0, 2, 5, 8, 11, 14, 17, 20, 23];
+    const rc = (v) => (v == null || v < 0.1 ? 'transparent' : v < 1 ? '#d8ecf3' : v < 5 ? '#6fb7d6' : v < 20 ? '#226ba8' : '#8b2f8c');
+    $('ncGrid').style.gridTemplateColumns = `7.5em repeat(${steps.length + 1},minmax(34px,1fr))`;
+    $('ncGrid').innerHTML = '<div class="h"></div><div class="h">maint.</div>' + steps.map((k) => `<div class="h">+${(k + 1) * 5}</div>`).join('') +
+      CITIES.filter((a) => NC.points[a]).map((a) => { const p = NC.points[a]; return `<div class="n">${esc(ST[a].n)}</div>` + [p.now].concat(steps.map((k) => p.fc[k])).map((v) => `<div style="background:${rc(v)};color:${v >= 5 ? '#fff' : 'var(--ink)'}">${v >= 0.1 ? num(v, 1) : ''}</div>`).join(''); }).join('');
+  } else { $('ncLead').textContent = 'Nowcasting indisponible pour ce run' + (B.nowcast && B.nowcast.error ? ' : ' + B.nowcast.error : '.'); $('ncImg').hidden = true; }
+}
+
+// ---------------------------------------------------------------- Europe maps
+{
+  const ms = E ? Object.entries(E.models).filter(([, v]) => v.frames) : [];
+  if (ms.length) {
+    let model = ms[0][0], prod = 'mslp_jet', i = 0, timer = null;
+    $('euModel').innerHTML = ms.map(([k, v]) => `<option value="${k}">${esc(v.name)}</option>`).join('');
+    $('euProd').innerHTML = Object.entries(E.products).map(([k, v], n) => `<button aria-pressed="${n === 0}" data-p="${k}">${esc({ mslp_jet: 'Pression et jet', z500_t850: '500 hPa et T850', precip: 'Précipitations', t2m: 'T 2 m' }[k] || k)}</button>`).join('');
+    const steps = () => E.models[model].frames[prod] || [];
+    const show = () => {
+      const st = steps(); if (!st.length) { $('euImg').removeAttribute('src'); $('euWhen').textContent = 'indisponible'; return; }
+      i = Math.min(i, st.length - 1); $('euT').max = st.length - 1; $('euT').value = i;
+      const s0 = st[i], ref = new Date(E.models[model].ref);
+      $('euImg').src = `maps/${model}/${prod}_${String(s0).padStart(3, '0')}.png`;
+      $('euWhen').textContent = `${fDH.format(new Date(ref.getTime() + s0 * 3.6e6))} · +${s0} h`;
+      $('euNote').textContent = `${E.products[prod]}. Run de ${fDH.format(ref)}, heure suisse. Isobares tous les 4 hPa ; géopotentiel en décamètres.`;
+    };
+    $('euModel').onchange = () => { model = $('euModel').value; show(); };
+    $('euProd').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; prod = b.dataset.p; for (const x of $('euProd').children) x.setAttribute('aria-pressed', x === b); show(); };
+    $('euT').oninput = () => { i = +$('euT').value; show(); };
+    $('euPlay').onclick = () => { if (timer) { clearInterval(timer); timer = null; $('euPlay').textContent = '▶'; return; } $('euPlay').textContent = '❚❚'; timer = setInterval(() => { i = (i + 1) % Math.max(1, steps().length); show(); }, 600); };
+    $('euLead').textContent = 'Cartes de l\'IFS et de l\'AIFS de l\'ECMWF toutes les 6 heures jusqu\'à 6 jours. Choisissez le modèle et la carte, puis faites défiler les échéances.';
+    show();
+  } else $('euLead').textContent = 'Cartes ECMWF indisponibles pour ce run' + (E && E.models ? ' : ' + Object.values(E.models).map((v) => v.error).filter(Boolean).join(' ; ') : '.');
+}
+
+// ---------------------------------------------------------------- fog
+const FG = B.fog && !B.fog.error ? B.fog : null;
+{
+  const fogCol = (v) => v == null ? 'transparent' : `color-mix(in srgb, #6b6f76 ${Math.round(Math.min(100, v) * 0.85)}%, var(--bg))`;
+  $('legFog').innerHTML = [10, 30, 50, 70, 90].map((v) => `<span><i style="background:${fogCol(v)}"></i>${v} %</span>`).join('');
+  if (FG) {
+    const ref = new Date(FG.ref), hs = FG.h;
+    $('fogGrid').style.gridTemplateColumns = `11em repeat(${hs.length},minmax(30px,1fr))`;
+    $('fogGrid').innerHTML = '<div class="h"></div>' + hs.map((h) => { const t = new Date(ref.getTime() + h * 3.6e6), hh = parseInt(fmt({ hour: '2-digit', hourCycle: 'h23' }).format(t), 10); return `<div class="h">${hh < 3 ? esc(fmt({ weekday: 'short' }).format(t)) + '<br>' : '<br>'}${hh}h</div>`; }).join('') +
+      Object.entries(FG.regions).map(([r, v]) => `<div class="n">${esc(r)}</div>` + v.map((p) => `<div style="background:${fogCol(p)};color:${p >= 60 ? '#fff' : 'var(--ink)'}">${p != null ? Math.round(p) : ''}</div>`).join('')).join('');
+    const worst = Object.entries(FG.regions).map(([r, v]) => [r, Math.max(...v.slice(0, 9))]).sort((a, b) => b[1] - a[1])[0];
+    $('fogLead').textContent = `Probabilité de brouillard ou de stratus bas (au moins ${FG.threshold} % de nuages bas) selon les ${FG.members} membres d'ICON-CH2-EPS, toutes les 3 heures. Région la plus touchée ces 24 heures : ${worst[0]}, jusqu'à ${Math.round(worst[1])} %.`;
+  } else $('fogLead').textContent = 'Indice de brouillard indisponible pour ce run' + (B.fog && B.fog.error ? ' : ' + B.fog.error : '.');
+  const inv = E && E.inversion && !E.inversion.error ? E.inversion : null;
+  const nextTop = inv ? inv.top.find((v) => v != null) : null;
+  $('fogStat').innerHTML = [[snd && snd.moist_top ? snd.moist_top.toLocaleString('fr-CH') + ' m' : '–', 'sommet mesuré à Payerne'], [snd && snd.inv ? snd.inv.top.toLocaleString('fr-CH') + ' m' : '–', 'sommet de l\'inversion'], [nextTop ? Math.round(nextTop).toLocaleString('fr-CH') + ' m' : '–', 'sommet prévu par IFS (prochain)']].map(([b, x]) => `<div><b>${b}</b><span>${esc(x)}</span></div>`).join('');
+}
+fig('sFogTop', (s, W, H) => {
+  const k = C(), inv = E && E.inversion && !E.inversion.error ? E.inversion : null; if (!inv || !inv.t.length) { s.innerHTML = '<text x="10" y="20">Pas de prévision IFS.</text>'; return; }
+  const m = { l: 44, r: 12, t: 10, b: 24 }, ts = inv.t.map((t) => new Date(t).getTime()), x = lin(ts[0], ts[ts.length - 1], m.l, W - m.r), y = lin(0, 2500, H - m.b, m.t);
+  let g = '';
+  for (const v of [0, 1000, 2000]) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v ? num(v / 1000, 0) + 'k' : 0}</text>`;
+  ts.forEach((t, i) => { if (i % 2 === 0) g += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle">${esc(fmt({ weekday: 'short', hour: '2-digit' }).format(new Date(t)))}</text>`; });
+  inv.top.forEach((v, i) => { g += v != null ? `<circle cx="${x(ts[i])}" cy="${y(v)}" r="5" fill="${k.mute}"/>` : `<text x="${x(ts[i])}" y="${y(0) - 6}" text-anchor="middle">–</text>`; });
+  g += `<path d="${path(ts.map(x), inv.top.map((v) => (v == null ? null : y(v))))}" fill="none" stroke="${k.mute}"/>`;
+  g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(490)}" y2="${y(490)}" stroke="${k.ink}" stroke-dasharray="4 3"/><text x="${W - m.r - 4}" y="${y(490) - 5}" text-anchor="end">Payerne, 490 m</text>`;
+  s.innerHTML = g;
+});
+
+// ---------------------------------------------------------------- soil
+{
+  const SO = E && E.soil && !E.soil.error ? E.soil : null;
+  if (SO) {
+    $('soilNow').src = SO.now_png; $('soilD5').src = SO.d5_png; legend('legSoil', SO.levels, SO.colors, 'm³/m³');
+    $('soilLead').textContent = `MétéoSuisse ne publie pas encore ses mesures d'humidité du sol en données ouvertes. Cette section montre l'humidité volumique de la couche 0–7 cm analysée et prévue par l'IFS de l'ECMWF (grille ${SO.resol === '0p1' ? '0,1°' : '0,25°'}, environ ${SO.resol === '0p1' ? 9 : 25} km) : utile pour les tendances régionales, pas pour une parcelle.`;
+    $('soilTab').innerHTML = '<thead><tr><th>Ville</th><th class="r">Maint.</th><th class="r">+5 j</th></tr></thead><tbody>' + CITIES.filter((a) => SO.points[a]).map((a) => `<tr><td>${esc(ST[a].n)}</td><td class="r">${num(SO.points[a][0], 2)}</td><td class="r">${num(SO.points[a][1], 2)}</td></tr>`).join('') + '</tbody>';
+  } else { $('soilLead').textContent = 'Humidité du sol indisponible pour ce run' + (E && E.soil && E.soil.error ? ' : ' + E.soil.error : '.') + " Les stations de mesure de MétéoSuisse ne sont pas encore en données ouvertes."; $('soilNow').hidden = $('soilD5').hidden = true; }
+}
+
+// ---------------------------------------------------------------- webcams
+$('cams').innerHTML = [
+  ['Jungfraujoch, 3571 m, et Zurich', 'SWITCH, vidéo et panoramas', 'https://webcam.switch.ch'],
+  ['Jungfraujoch, Top of Europe', 'Jungfraubahnen', 'https://www.jungfrau.ch/en-gb/live/webcams/jungfraujoch-top-of-europe/'],
+  ['Chaumont et lac de Neuchâtel', 'au-dessus ou dans le stratus, Windfinder', 'https://www.windfinder.com/webcams/chaumont'],
+  ['Tête de Ran, Jura neuchâtelois', 'panorama 360°, Roundshot', 'https://tete-de-ran.roundshot.com/'],
+  ['Payerne, lac de Neuchâtel et La Berra (Fribourg)', 'Windfinder', 'https://www.windfinder.com/webcams/payerne'],
+  ['Bantiger, au-dessus de Berne', 'panorama 360°, Swisscom', 'https://swisscom.ch/en/business/broadcast/about/webcams-and-transmitter-sites.html'],
+  ['Crans-Montana', 'sept webcams, Valais/Wallis Promotion', 'https://www.valais.ch/fr/lieux/crans-montana-region/crans-montana/webcams'],
+  ['Crans-Montana, 2247 m', 'Roundshot, via snow-online', 'https://www.snow-online.com/webcam/crans-montana-roundshot.htm'],
+  ['Leukerbad et environs', 'OpenSnow', 'https://opensnow.com/location/chleukerbad/cams'],
+  ['Valais : Leukerbad, Zermatt, Crans-Montana', 'snow-online', 'https://www.snow-online.com/webcams_valais/'],
+].map(([n, d, u]) => `<a href="${u}" rel="noopener"><b>${esc(n)}</b><span>${esc(d)}</span></a>`).join('');
 
 // ---------------------------------------------------------------- now map and table
 const LV = (lat, lon) => { const p = (lat * 3600 - 169028.66) / 1e4, l = (lon * 3600 - 26782.5) / 1e4; return [2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3, 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3]; };
@@ -448,7 +684,7 @@ function anomCol(v) { if (v == null) return 'transparent'; const a = Math.max(-1
   const rmax = Math.max(1, ...ks.map((k) => Math.max(sum(k.rr.slice(-7)), k.rrnorm || 0)));
   $('rain7').innerHTML = ks.map((k) => { const r = sum(k.rr.slice(-7)); return `<div class="row"><div>${esc(ST[k.a].n)}</div><div class="tr"><div class="b" style="width:${(r / rmax) * 100}%"></div><div class="nm" style="left:${((k.rrnorm || 0) / rmax) * 100}%"></div></div><div class="v">${num(r, 0)} / ${num(k.rrnorm, 0)} mm</div></div>`; }).join('');
   const smax = Math.max(1, ...ks.map((k) => Math.max(sum(k.sun.slice(-7)), k.sunnorm || 0)));
-  $('sun7').innerHTML = ks.map((k) => { const r = sum(k.sun.slice(-7)); return `<div class="row"><div>${esc(ST[k.a].n)}</div><div class="tr"><div class="b" style="width:${(r / smax) * 100}%;background:var(--red)"></div><div class="nm" style="left:${((k.sunnorm || 0) / smax) * 100}%"></div></div><div class="v">${num(r, 0)} / ${num(k.sunnorm, 0)} h</div></div>`; }).join('');
+  $('sun7').innerHTML = ks.map((k) => { const r = sum(k.sun.slice(-7)); return `<div class="row"><div>${esc(ST[k.a].n)}</div><div class="tr"><div class="b" style="width:${(r / smax) * 100}%;background:var(--sunbar)"></div><div class="nm" style="left:${((k.sunnorm || 0) / smax) * 100}%"></div></div><div class="v">${num(r, 0)} / ${num(k.sunnorm, 0)} h</div></div>`; }).join('');
   const sunny = ks.reduce((a, b) => (sum(b.sun.slice(-7)) > sum(a.sun.slice(-7)) ? b : a), ks[0] || { sun: [] }), grey = ks.reduce((a, b) => (sum(b.sun.slice(-7)) < sum(a.sun.slice(-7)) ? b : a), ks[0] || { sun: [] });
   if (days.length) $('weekLead').textContent = `Du ${fDM.format(new Date(days[0] + 'T12:00:00Z'))} au ${fDM.format(new Date(days[days.length - 1] + 'T12:00:00Z'))} : le plus de soleil à ${ST[sunny.a].n} (${num(sum(sunny.sun.slice(-7)), 0)} h), le moins à ${ST[grey.a].n} (${num(sum(grey.sun.slice(-7)), 0)} h). Pluie relevée de 6 h à 6 h UTC.`;
 }

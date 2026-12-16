@@ -8,3 +8,7 @@ h5py>=3.11
 earthkit-data==1.2.5          # the plugin 0.2.0 breaks with earthkit-data 1.4 (no get_source)
 earthkit-data-meteoswiss-opendata==0.2.0
 eccodes-cosmo-resources-python>=2.47
+# ECMWF open data (IFS, AIFS), AROME France, radar nowcasting
+ecmwf-opendata>=0.3.20
+meteofetch>=0.5.8
+opencv-python-headless>=4.9

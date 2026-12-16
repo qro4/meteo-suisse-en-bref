@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from geo import STATIONS
+from geo import PLACES, STATIONS
 from ogd import DATA, STAC, get, r1
 
 COL = "ch.meteoschweiz.ogd-local-forecasting"
@@ -46,38 +46,57 @@ def latest_run_assets() -> tuple[str, dict[str, str]]:
     raise RuntimeError("no local-forecast run found")
 
 
-def read_param(href: str, param: str, ids: set[int]) -> pd.DataFrame:
+def point_ids(pts: pd.DataFrame) -> dict[tuple[int, int], str]:
+    """{(point_type_id, point_id): code} for the key stations (type 1) and the places (type 2, by postal code)."""
+    out = {}
+    st = pts[(pts["point_type_id"] == 1) & pts["station_abbr"].isin({s[0] for s in STATIONS})]
+    for pid, ab in zip(st["point_id"].astype(int), st["station_abbr"]):
+        out[(1, pid)] = ab
+    if "postal_code" in pts.columns:
+        pc = pts[pts["point_type_id"] == 2]
+        for code, _, lat, lon, _, plz in PLACES:
+            m = pc[pd.to_numeric(pc["postal_code"], errors="coerce") == plz]
+            if len(m):
+                if len(m) > 1 and "point_coordinates_wgs84_lat" in m:  # several points per postal code: the nearest one
+                    d = (m["point_coordinates_wgs84_lat"] - lat) ** 2 + (m["point_coordinates_wgs84_lon"] - lon) ** 2
+                    m = m.loc[[d.idxmin()]]
+                out[(2, int(m["point_id"].iloc[0]))] = code
+            else:
+                print(f"local forecast: no point for postal code {plz} ({code})")
+    return out
+
+
+def read_param(href: str, param: str, keys: set[tuple[int, int]]) -> pd.DataFrame:
     rows = []
+    types = {k[0] for k in keys}
+    ids = {k[1] for k in keys}
     with get(href, stream=True, timeout=300) as r:
         r.raw.decode_content = True
         for ch in pd.read_csv(r.raw, sep=";", encoding="latin-1", chunksize=200_000):
-            ch = ch[(ch["point_type_id"] == 1) & (ch["point_id"].isin(ids))]
+            ch = ch[ch["point_type_id"].isin(types) & ch["point_id"].isin(ids)]
+            ch = ch[[(int(a), int(b)) in keys for a, b in zip(ch["point_type_id"], ch["point_id"])]]
             if len(ch):
                 rows.append(ch)
     if not rows:
-        return pd.DataFrame(columns=["point_id", "t", param])
+        return pd.DataFrame(columns=["point_type_id", "point_id", "t", param])
     df = pd.concat(rows)
     tcol = next(c for c in df.columns if c.lower() in ("date", "time"))
     df["t"] = pd.to_datetime(df[tcol].astype("int64").astype(str), format="%Y%m%d%H%M", utc=True)
     vcol = param if param in df.columns else df.columns[-2 if df.columns[-1] == "t" else -1]
-    return df[["point_id", "t"]].assign(**{param: pd.to_numeric(df[vcol], errors="coerce")})
+    return df[["point_type_id", "point_id", "t"]].assign(**{param: pd.to_numeric(df[vcol], errors="coerce")})
 
 
 def run(cache: Path) -> dict:
     run_id, assets = latest_run_assets()
     pts = pd.read_csv(io.BytesIO(get(f"{DATA}/{COL}/ogd-local-forecasting_meta_point.csv").content), sep=";", encoding="latin-1")
-    pts = pts[pts["point_type_id"] == 1]
-    want = {s[0] for s in STATIONS}
-    pts = pts[pts["station_abbr"].isin(want)]
-    idmap = dict(zip(pts["point_id"].astype(int), pts["station_abbr"]))
-    ids = set(idmap)
-    frames = {p: read_param(assets[p], p, ids) for p in HOURLY + THREE_H + DAILY if p in assets}
+    idmap = point_ids(pts)
+    frames = {p: read_param(assets[p], p, set(idmap)) for p in HOURLY + THREE_H + DAILY if p in assets}
     hourly = _merge([frames[p] for p in HOURLY + THREE_H if p in frames])
     daily = _merge([frames[p] for p in DAILY if p in frames])
     points = []
-    for pid, ab in idmap.items():
-        h = hourly[hourly["point_id"] == pid].set_index("t").sort_index()
-        d = daily[daily["point_id"] == pid].set_index("t").sort_index()
+    for (ptype, pid), ab in idmap.items():
+        h = hourly[(hourly["point_type_id"] == ptype) & (hourly["point_id"] == pid)].set_index("t").sort_index()
+        d = daily[(daily["point_type_id"] == ptype) & (daily["point_id"] == pid)].set_index("t").sort_index()
         points.append({"a": ab, **pack_hourly(h), "daily": pack_daily(d)})
     run_time = datetime.strptime(run_id, "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
     archive(cache, run_time, points)
@@ -87,8 +106,8 @@ def run(cache: Path) -> dict:
 def _merge(frames):
     out = None
     for f in frames:
-        out = f if out is None else out.merge(f, on=["point_id", "t"], how="outer")
-    return out if out is not None else pd.DataFrame(columns=["point_id", "t"])
+        out = f if out is None else out.merge(f, on=["point_type_id", "point_id", "t"], how="outer")
+    return out if out is not None else pd.DataFrame(columns=["point_type_id", "point_id", "t"])
 
 
 def pack_hourly(h: pd.DataFrame) -> dict:

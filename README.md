@@ -18,6 +18,19 @@ Ce n'est pas un produit officiel de MétéoSuisse. Source des données : Météo
 | Atmosphère | Radiosondage de Payerne : profil, isotherme 0 °C, inversion, 850/500/300 hPa ; isotherme 0 °C prévue | `ogd-radiosounding` |
 | Climat | Écart annuel homogène depuis 1864, mois de l'année en cours, rang de l'année | `ogd-nbcn` |
 
+## Autres modèles et produits
+
+| Section | Source | Accès |
+| --- | --- | --- |
+| Choix de la prévision, comparaison des modèles | Prévision locale MétéoSuisse, ICON-CH2-EPS, IFS et AIFS Single (ECMWF), AROME France 0,025° (Météo-France), C-LAEF 1 km (GeoSphere Austria, famille ALADIN) | ouvert, sans clé (`ecmwf-opendata`, `meteofetch`, API Data Hub GeoSphere) |
+| Cartes Europe (pression et jet, 500 hPa et T850, précipitations, T 2 m) | IFS et AIFS, toutes les 6 h jusqu'à 144 h | fichiers PNG dans `_site/maps/` |
+| Nowcasting 0–2 h | images PRECIP de MétéoSuisse extrapolées par flux optique (OpenCV) | `pipeline/nowcast.py` |
+| Brouillard et stratus | ICON-CH2-EPS, part des membres avec ≥ 85 % de nuages bas (CLCL), par région ; sommet mesuré (radiosondage) et estimé (IFS, 1000–700 hPa) | `pipeline/fog.py`, `ecmwf.inversion_series` |
+| Humidité du sol | IFS, couche 0–7 cm (les stations de sol de MétéoSuisse ne sont pas encore ouvertes) | `ecmwf.soil` |
+| Webcams | liens vers des sites publics (SWITCH, Jungfraubahnen, Roundshot, Windfinder, Valais/Wallis Promotion…) | liens seulement |
+
+Non inclus : Google WeatherNext 3 (accès sur demande avec un compte Google Cloud) et Google MetNet (pas de données ouvertes). Le nowcasting INCA de MétéoSuisse n'est disponible que sur demande.
+
 ## Fonctionnement
 
 ```
@@ -32,7 +45,7 @@ Chaque étape est indépendante : si une source manque, la page indique la secti
 
 ```bash
 pip install -r requirements.txt
-python pipeline/run_all.py dashboard_data cache
+python pipeline/run_all.py dashboard_data cache _site
 python site/build_site.py dashboard_data _site
 open _site/index.html
 ```
