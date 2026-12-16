@@ -12,7 +12,7 @@ import io
 import numpy as np
 import pandas as pd
 
-from ogd import DATA, STAC, get, r1, read_station_csv
+from ogd import DATA, STAC, get, r1, read_station_csv, search
 
 COL = "ch.meteoschweiz.ogd-radiosounding"
 
@@ -85,12 +85,23 @@ def profile(df: pd.DataFrame, c: dict) -> dict:
 
 def run() -> dict:
     meta = pd.read_csv(io.BytesIO(get(f"{DATA}/{COL}/ogd-radiosounding_meta_parameters.csv").content), sep=";", encoding="cp1252")
-    items = get(f"{STAC}/collections/{COL}/items?limit=100").json().get("features", [])
-    assets = [(k, v) for it in items for k, v in it.get("assets", {}).items() if k.endswith(".csv") and "_meta_" not in k]
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    items = search(COL, (now - timedelta(days=4)).strftime("%Y-%m-%dT00:00:00Z"), now.strftime("%Y-%m-%dT23:59:59Z"))
+    if not items:
+        items = get(f"{STAC}/collections/{COL}/items?limit=100").json().get("features", [])
+    assets = []
+    for it in items:
+        for k, v in (it.get("assets") or {}).items():
+            name = v.get("href", k).rsplit("/", 1)[-1].lower()
+            if name.endswith(".csv") and "_meta_" not in name:
+                assets.append((name, v, it.get("properties", {}).get("datetime") or ""))
+    print(f"sounding: {len(items)} items ({[it['id'] for it in items][:8]}), csv assets e.g. {[a[0] for a in assets][:6]}")
     if not assets:
-        raise RuntimeError("no sounding files")
-    rank = lambda kv: (("_now" in kv[0]) * 2 + ("_recent" in kv[0]), kv[1].get("updated", ""), kv[0])
-    key, a = max(assets, key=rank)
+        raise RuntimeError(f"no sounding csv among {len(items)} items")
+    rank = lambda a: (("_now" in a[0]) * 2 + ("_recent" in a[0]), a[2], a[1].get("updated", ""), a[0])
+    key, a, _ = max(assets, key=rank)
     df = last_sounding(read_station_csv(get(a["href"]).content))
     c = find_columns(meta, df.columns)
     if not c["p"] or not c["T"]:

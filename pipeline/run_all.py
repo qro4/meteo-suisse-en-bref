@@ -46,6 +46,15 @@ def main(data_dir: Path, cache: Path) -> None:
             st[f"ICON {k}"] = "erreur"
     save_json(brief, data_dir / "brief.json")
     print(st)
+    for name, part in (("radar", brief["radar"]), ("sounding", brief["sounding"]), ("climate", brief["climate"]), ("local", brief["local"])):
+        if isinstance(part, dict) and part.get("error"):
+            print(f"ERROR {name}: {part['error']}")
+    for k in ("ch2", "ch1"):
+        e = (brief["icon"] or {}).get(k, {}).get("error") if isinstance(brief["icon"], dict) else None
+        if e:
+            print(f"ERROR icon {k}: {e}")
+    for ab, e in (obs.get("errors") or {}).items():
+        print(f"ERROR key station {ab}: {e}")
 
 
 if __name__ == "__main__":

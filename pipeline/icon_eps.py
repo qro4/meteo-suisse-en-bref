@@ -127,5 +127,8 @@ def run() -> dict:
         try:
             out[k] = f()
         except Exception as e:
-            out[k] = {"error": str(e)[:300]}
+            import traceback
+
+            traceback.print_exc()
+            out[k] = {"error": f"{type(e).__name__}: {e}"[:300]}
     return out

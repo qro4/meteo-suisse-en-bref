@@ -530,7 +530,10 @@ if (CL) {
 } else $('climLead').textContent = 'Séries climatologiques indisponibles pour ce run.';
 
 // ---------------------------------------------------------------- status
-$('status').textContent = 'État des étapes : ' + Object.entries(B.meta.status || {}).map(([k2, v]) => `${k2} ${v}`).join(' · ');
+{
+  const why = [['radar', B.radar], ['radiosondage', B.sounding], ['climat', B.climate], ['prévisions locales', B.local], ['ICON-CH2', B.icon && B.icon.ch2], ['ICON-CH1', B.icon && B.icon.ch1]].filter(([, v]) => v && v.error).map(([k2, v]) => `${k2} : ${v.error}`);
+  $('status').textContent = 'État des étapes : ' + Object.entries(B.meta.status || {}).map(([k2, v]) => `${k2} ${v}`).join(' · ') + (why.length ? '. Détail : ' + why.join(' ; ') : '');
+}
 $('foot').textContent = `Source : MétéoSuisse (données ouvertes, CC BY). Page générée automatiquement le ${fDate.format(built)}.`;
 table();
 addEventListener('change', () => figs.forEach((f) => f()));

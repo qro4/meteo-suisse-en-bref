@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 
 from geo import PRECIP_COLORS, PRECIP_LEVELS, draw_map, wgs84_to_lv95
-from ogd import get, search
+from ogd import STAC, get, search
 
 COL = "ch.meteoschweiz.ogd-radar-precip"
 # MeteoSwiss Cartesian radar grid in LV95 when the file does not say otherwise (710 x 640 km at 1 km)
@@ -56,7 +56,7 @@ PAT = re.compile(r"^(?P<prod>[A-Z]{3})(?P<yy>\d{2})(?P<jjj>\d{3})(?P<hhmm>\d{4})
 
 
 def file_time(name: str) -> datetime | None:
-    m = PAT.match(name.split("/")[-1])
+    m = PAT.match(name.split("/")[-1].upper())
     if not m:
         return None
     t = datetime(2000 + int(m["yy"]), 1, 1, tzinfo=timezone.utc) + timedelta(days=int(m["jjj"]) - 1)
@@ -66,14 +66,25 @@ def file_time(name: str) -> datetime | None:
 def list_assets(days: int = 8) -> dict[str, str]:
     now = datetime.now(timezone.utc)
     items = search(COL, (now - timedelta(days=days)).strftime("%Y-%m-%dT00:00:00Z"), (now + timedelta(days=1)).strftime("%Y-%m-%dT23:59:59Z"))
-    return {k: v["href"] for it in items for k, v in it.get("assets", {}).items()}
+    out = {}
+    for it in items:
+        assets = it.get("assets") or {}
+        if not assets:  # some APIs leave assets out of search results
+            try:
+                assets = get(f"{STAC}/collections/{COL}/items/{it['id']}").json().get("assets", {})
+            except Exception:
+                assets = {}
+        for k, v in assets.items():
+            out[(v.get("href", k).rsplit("/", 1)[-1]).upper()] = v["href"]
+    print(f"radar: {len(items)} items ({[it['id'] for it in items][:10]}), {len(out)} assets, e.g. {sorted(out)[:3]} ... {sorted(out)[-3:]}")
+    return out
 
 
 def hourly_cpc(assets: dict[str, str]) -> dict[datetime, str]:
     """One CPC 60-minute file per full hour (highest quality code if duplicated)."""
     best: dict[datetime, tuple[str, str]] = {}
     for k, href in assets.items():
-        if not k.startswith("CPC") or "_00060" not in k:
+        if not k.upper().startswith("CPC") or "_00060" not in k:
             continue
         t = file_time(k)
         if t is None or t.minute != 0:

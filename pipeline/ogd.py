@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import random
+import re
 import time
 from pathlib import Path
 
@@ -70,17 +71,33 @@ def read_station_csv(content: bytes) -> pd.DataFrame:
     return df.set_index(tcol).sort_index()
 
 
-def station_file(collection: str, abbr: str, gran: str, freq: str) -> pd.DataFrame:
-    """One station file, e.g. station_file('ch.meteoschweiz.ogd-smn', 'SMA', 't', 'now')."""
+def station_urls(collection: str, abbr: str, gran: str, freq: str | None) -> list[str]:
+    """Asset URLs of one station for a granularity (t, h, d, m, y) and update frequency (now, recent,
+    historical, or None). Monthly and yearly files have no frequency suffix; 10-minute and hourly
+    historical files are split by decade. The STAC item is the reference; names are matched
+    case-insensitively."""
     a = abbr.lower()
-    short = collection.split(".")[-1]
-    url = f"{DATA}/{collection}/{a}/{short}_{a}_{gran}_{freq}.csv"
-    try:
-        return read_station_csv(get(url).content)
-    except requests.HTTPError:  # fall back to the STAC item (file naming can change)
-        assets = item_assets(collection, a)
-        key = next(k for k in assets if k.endswith(f"_{gran}_{freq}.csv"))
-        return read_station_csv(get(assets[key]).content)
+    assets = item_assets(collection, a)
+    pat = re.compile(rf"_{gran}(_(?P<f>now|recent|historical))?(_\d{{4}}-\d{{4}})?\.csv$", re.I)
+    out = []
+    for k, href in sorted(assets.items()):
+        m = pat.search(k)
+        if not m:
+            continue
+        f = (m.group("f") or "").lower()
+        if freq is None or f == freq or (f == "" and freq in ("historical", "recent")):
+            out.append(href)
+    return out
+
+
+def station_file(collection: str, abbr: str, gran: str, freq: str | None = None) -> pd.DataFrame:
+    """One station's data, e.g. station_file('ch.meteoschweiz.ogd-smn', 'SMA', 't', 'now').
+    Several matching files (decades, or historical + recent) are concatenated without duplicates."""
+    urls = list(dict.fromkeys(station_urls(collection, abbr, gran, freq)))
+    if not urls:
+        raise FileNotFoundError(f"no {gran}/{freq} file for {abbr} in {collection}")
+    df = pd.concat([read_station_csv(get(u).content) for u in urls])
+    return df[~df.index.duplicated(keep="last")].sort_index()
 
 
 def save_json(obj, path: Path) -> None:

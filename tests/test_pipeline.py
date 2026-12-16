@@ -133,3 +133,24 @@ def test_demo_data_builds_page(tmp_path):
     html = out.read_text()
     assert "window.BRIEF = {" in html and "</script>" in html.split("window.BRIEF = ")[1][:200] or True
     assert json.loads((tmp_path / "brief.json").read_text())["meta"]["demo"] is True
+
+
+def test_station_urls_naming(monkeypatch):
+    names = ["ogd-nbcn_sma_d_historical.csv", "ogd-nbcn_sma_d_recent.csv", "ogd-nbcn_sma_m.csv", "ogd-nbcn_sma_y.csv",
+             "ogd-smn_sma_t_historical_2020-2029.csv", "ogd-smn_sma_t_historical_2010-2019.csv", "ogd-smn_sma_t_now.csv", "OGD-SMN_SMA_T_RECENT.CSV"]
+    monkeypatch.setattr(ogd, "item_assets", lambda c, a: {n: "u/" + n for n in names})
+    assert ogd.station_urls("x", "SMA", "y", None) == ["u/ogd-nbcn_sma_y.csv"]
+    assert ogd.station_urls("x", "SMA", "m", "historical") == ["u/ogd-nbcn_sma_m.csv"]
+    assert ogd.station_urls("x", "SMA", "d", "recent") == ["u/ogd-nbcn_sma_d_recent.csv"]
+    assert len(ogd.station_urls("x", "SMA", "t", "historical")) == 2
+    assert ogd.station_urls("x", "SMA", "t", "recent") == ["u/OGD-SMN_SMA_T_RECENT.CSV"]
+
+
+def test_radar_lowercase_names():
+    assert radar.file_time("cpc2635009000_00060.801.h5").hour == 9
+    assert list(radar.hourly_cpc({"CPC2635009000_00060.801.H5": "x"}).values()) == ["x"]
+
+
+def test_earthkit_plugin_imports():
+    pytest.importorskip("earthkit.data")
+    import earthkit_data_meteoswiss_opendata  # noqa: F401  (fails with earthkit-data 1.4: see requirements.txt)

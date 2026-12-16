@@ -110,9 +110,10 @@ def climate(stations=CLIMATE_STATIONS) -> dict:
     yearly, monthly = {}, {}
     for ab in stations:
         try:
-            y = pd.concat([station_file(NBCN, ab, "y", f) for f in ("historical", "recent")])
-            m = pd.concat([station_file(NBCN, ab, "m", f) for f in ("historical", "recent")])
-        except Exception:
+            y = station_file(NBCN, ab, "y", None)
+            m = station_file(NBCN, ab, "m", None)
+        except Exception as e:
+            print(f"climate: {ab} skipped: {e}")
             continue
         if "th9120yv" in y:
             yearly[ab] = y["th9120yv"].groupby(y.index.year).last()
@@ -120,6 +121,8 @@ def climate(stations=CLIMATE_STATIONS) -> dict:
             monthly[ab] = m["th9120mv"]
     Y = pd.DataFrame(yearly)
     M = pd.DataFrame(monthly)
+    if M.empty or Y.empty:
+        raise RuntimeError(f"no homogeneous series read (yearly {list(Y.columns)}, monthly {list(M.columns)})")
     # network mean only where at least 2/3 of the stations report
     ymean = Y.mean(axis=1)[Y.count(axis=1) >= max(3, int(0.66 * Y.shape[1]))]
     mmean = M.mean(axis=1)[M.count(axis=1) >= max(3, int(0.66 * M.shape[1]))]
@@ -147,4 +150,5 @@ def run(cache: Path) -> dict:
             out["key"].append(key_station(ab, cache))
         except Exception as e:  # one station failing must not stop the page
             out["errors"][ab] = str(e)[:200]
+            print(f"key station {ab}: {type(e).__name__}: {e}")
     return out
