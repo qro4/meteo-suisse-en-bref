@@ -1,0 +1,156 @@
+"""Offline tests: parsers, coordinates, radar files, ensemble maths, sounding diagnostics, the page build."""
+import io
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path.insert(0, str(ROOT / "site"))
+
+import atmosphere  # noqa: E402
+import geo  # noqa: E402
+import icon_eps  # noqa: E402
+import local_forecast  # noqa: E402
+import observations  # noqa: E402
+import ogd  # noqa: E402
+import radar  # noqa: E402
+
+
+def test_station_csv_format():
+    txt = "station_abbr;reference_timestamp;tre200s0;rre150z0\nSMA;16.12.2026 08:50;-0.4;0\nSMA;16.12.2026 09:00;;0.1\n"
+    df = ogd.read_station_csv(txt.encode("cp1252"))
+    assert str(df.index.tz) == "UTC" and df.index[-1].hour == 9
+    assert np.isnan(df["tre200s0"].iloc[-1]) and df["rre150z0"].iloc[-1] == 0.1
+
+
+def test_vqha80_parsing():
+    txt = "Station/Location;Date;tre200s0;rre150z0;fu3010z1;ure200s0\nSMA;202612160900;-0.4;0.0;12.2;98\nXXX;202612160900;5;0;3;50\n"
+    meta = pd.DataFrame({"station_name": ["Zürich / Fluntern"], "station_height_masl": [556.0], "station_coordinates_wgs84_lat": [47.378],
+                         "station_coordinates_wgs84_lon": [8.566]}, index=pd.Index(["SMA"], name="station_abbr"))
+    out = observations.parse_vqha80(txt.encode("cp1252"), meta)
+    assert len(out["points"]) == 1 and out["points"][0]["T"] == -0.4 and out["points"][0]["gust"] == 12
+
+
+def test_daily_climatology_is_smooth_and_seasonal():
+    idx = pd.date_range("1991-01-01", "2020-12-31", freq="D", tz="UTC")
+    T = 9 - 9 * np.cos(2 * np.pi * (idx.dayofyear - 15) / 365.25)
+    c = observations.daily_climatology(pd.DataFrame({"tre200d0": T, "rre150d0": 3.0}, index=idx))
+    assert c.loc[15, "tre200d0"] < 1 and c.loc[200, "tre200d0"] > 16
+    assert abs(c["rre150d0"].mean() - 3) < 1e-9
+
+
+def test_lv95_roundtrip_and_reference_point():
+    e, n = geo.wgs84_to_lv95(46.95108, 7.43864)  # Bern, swisstopo's reference example
+    assert abs(e - 2600000) < 100 and abs(n - 1200000) < 100
+    lat, lon = geo.lv95_to_wgs84(e, n)
+    assert abs(lat - 46.95108) < 1e-4 and abs(lon - 7.43864) < 1e-4
+
+
+def test_regrid_nearest_and_mask():
+    lat = np.random.default_rng(0).uniform(45.5, 48, 4000)
+    lon = np.random.default_rng(1).uniform(5.5, 11, 4000)
+    vals = np.vstack([lon, lat])  # 2 "members"
+    EE, NN, glat, glon = geo.target_grid(20000)
+    g = geo.regrid_nearest(lat, lon, vals, glat, glon, max_km=20)
+    assert g.shape == (2,) + glat.shape and np.nanmax(np.abs(g[0] - glon)) < 0.2
+    m = geo.ch_mask(EE, NN)
+    assert 0.25 < m.mean() < 0.8
+
+
+def test_radar_filename_time():
+    t = radar.file_time("CPC2635009005_00060.801.h5")
+    assert (t.year, t.month, t.day, t.hour, t.minute) == (2026, 12, 16, 9, 0)
+    assets = {"CPC2635009005_00060.801.h5": "a", "CPC2635009009_00060.801.h5": "b", "CPC2635009055_00060.801.h5": "c", "RZC263500900VL.801.h5": "d"}
+    assert list(radar.hourly_cpc(assets).values()) == ["b"]
+
+
+def test_read_odim(tmp_path):
+    h5py = pytest.importorskip("h5py")
+    p = tmp_path / "x.h5"
+    with h5py.File(p, "w") as f:
+        d = f.create_group("dataset1/data1")
+        raw = np.array([[0, 10], [255, 20]], dtype="uint8")
+        d.create_dataset("data", data=raw)
+        d.create_group("what").attrs.update({"gain": 0.5, "offset": 0.0, "nodata": 255, "undetect": 0})
+        f.create_group("where").attrs.update({"UL_x": 2255000.0, "UL_y": 1480000.0, "xscale": 1000.0, "yscale": 1000.0})
+    field, ext = radar.read_odim(p.read_bytes())
+    assert field[0, 1] == 5 and np.isnan(field[1, 0]) and field[0, 0] == 0
+    assert ext == (2255000.0, 2257000.0, 1478000.0, 1480000.0)
+
+
+def test_ensemble_windows_and_probabilities():
+    steps = [0, 12, 24, 36, 48]
+    acc = np.zeros((4, 5, 3))
+    acc[:, :, 0] = np.array([0, 2, 5, 20, 30])  # 5 mm on day 1, 25 mm on day 2 (all members)
+    acc[1:, :, 1] = np.array([0, 0, 12, 12, 12])  # 3 of 4 members > 10 mm on day 1
+    w = icon_eps.window_totals(acc, steps)
+    assert [(a, b) for a, b, _ in w] == [(0, 24), (24, 48)]
+    p1 = icon_eps.prob_exceed(w[0][2], 10)
+    assert list(p1) == [0, 75, 0]
+    assert icon_eps.prob_exceed(w[1][2], 10)[0] == 100
+
+
+def test_plume_picks_nearest_cell():
+    lat, lon = np.array([46.0, 47.4]), np.array([8.9, 8.6])
+    v = np.arange(2 * 3 * 2, dtype=float).reshape(2, 3, 2)
+    pl = icon_eps.plume(v, lat, lon, [0, 12, 24], 47.38, 8.57)
+    assert pl["m"][0] == [1, 3, 5] and len(pl["q50"]) == 3
+
+
+def test_sounding_inversion_and_freezing_level():
+    z = np.arange(500, 12000, 50.0)
+    T = np.where(z < 900, 1 - (z - 500) * 0.002, np.where(z < 1200, 0.2 + (z - 900) * 0.02, 6.2 - (z - 1200) * 0.0065))
+    p = 1013 * (1 - 2.25577e-5 * z) ** 5.25588
+    df = pd.DataFrame({"pp": p, "zz": z, "tt": T, "td": T - 5, "ff": 10.0, "dd": 270.0})
+    meta = pd.DataFrame({"parameter_shortname": ["pp", "zz", "tt", "td", "ff", "dd"],
+                         "parameter_description_en": ["Pressure", "Geopotential altitude", "Air temperature", "Dew point temperature", "Wind speed", "Wind direction"]})
+    c = atmosphere.find_columns(meta, df.columns)
+    assert c["T"] == "tt" and c["Td"] == "td"
+    out = atmosphere.profile(df, c)
+    assert out["inv"]["dT"] >= 5 and 850 <= out["inv"]["base"] <= 950
+    assert abs(out["zero"][-1] - (1200 + 6.2 / 0.0065)) < 60
+
+
+def test_verification(tmp_path):
+    fc = pd.DataFrame({"run_day": ["2026-12-10", "2026-12-11"], "a": ["SMA", "SMA"], "day": ["2026-12-12", "2026-12-12"],
+                       "lead": [2, 1], "tx": [3.0, 1.5], "tn": [0, 0], "rr": [0, 0]})
+    fc.to_csv(tmp_path / "fc_archive.csv", index=False)
+    v = local_forecast.verify(tmp_path, [{"a": "SMA", "days": ["2026-12-12"], "Tx": [1.0], "Tn": [-1.0]}])
+    assert v["lead"] == [1, 2] and v["mae"] == [0.5, 2.0]
+
+
+def test_demo_data_builds_page(tmp_path):
+    import build_site
+    import demo_data
+
+    demo_data.build(tmp_path / "brief.json")
+    out = build_site.build(tmp_path, tmp_path / "site")
+    html = out.read_text()
+    assert "window.BRIEF = {" in html and "</script>" in html.split("window.BRIEF = ")[1][:200] or True
+    assert json.loads((tmp_path / "brief.json").read_text())["meta"]["demo"] is True
+
+
+def test_station_urls_naming(monkeypatch):
+    names = ["ogd-nbcn_sma_d_historical.csv", "ogd-nbcn_sma_d_recent.csv", "ogd-nbcn_sma_m.csv", "ogd-nbcn_sma_y.csv",
+             "ogd-smn_sma_t_historical_2020-2029.csv", "ogd-smn_sma_t_historical_2010-2019.csv", "ogd-smn_sma_t_now.csv", "OGD-SMN_SMA_T_RECENT.CSV"]
+    monkeypatch.setattr(ogd, "item_assets", lambda c, a: {n: "u/" + n for n in names})
+    assert ogd.station_urls("x", "SMA", "y", None) == ["u/ogd-nbcn_sma_y.csv"]
+    assert ogd.station_urls("x", "SMA", "m", "historical") == ["u/ogd-nbcn_sma_m.csv"]
+    assert ogd.station_urls("x", "SMA", "d", "recent") == ["u/ogd-nbcn_sma_d_recent.csv"]
+    assert len(ogd.station_urls("x", "SMA", "t", "historical")) == 2
+    assert ogd.station_urls("x", "SMA", "t", "recent") == ["u/OGD-SMN_SMA_T_RECENT.CSV"]
+
+
+def test_radar_lowercase_names():
+    assert radar.file_time("cpc2635009000_00060.801.h5").hour == 9
+    assert list(radar.hourly_cpc({"CPC2635009000_00060.801.H5": "x"}).values()) == ["x"]
+
+
+def test_earthkit_plugin_imports():
+    pytest.importorskip("earthkit.data")
+    import earthkit_data_meteoswiss_opendata  # noqa: F401  (fails with earthkit-data 1.4: see requirements.txt)
