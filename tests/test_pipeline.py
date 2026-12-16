@@ -1,4 +1,5 @@
 """Offline tests: parsers, coordinates, radar files, ensemble maths, sounding diagnostics, the page build."""
+import os
 import io
 import json
 import sys
@@ -213,3 +214,29 @@ def test_europe_map_renders(tmp_path):
     f = {("msl", 0, 6): 101300 + 0 * X, ("u", 250, 6): 40 + 0 * X, ("v", 250, 6): 0 * X}
     assert ecmwf.render(f, lat, lon, 6, "mslp_jet", tmp_path / "m.png") and (tmp_path / "m.png").stat().st_size > 1000
     assert not ecmwf.render(f, lat, lon, 6, "t2m", tmp_path / "t.png")
+
+
+def test_key_station_with_pandas3(tmp_path, monkeypatch):
+    import observations
+
+    t10 = pd.date_range("2026-12-14 00:00", periods=300, freq="10min", tz="UTC")
+    now = pd.DataFrame({"tre200s0": np.linspace(-2, 4, 300), "rre150z0": 0.1, "sre000z0": 5.0, "fu3010z1": 20.0}, index=t10)
+    d = pd.DataFrame({"tre200d0": np.arange(10.0), "tre200dx": 5.0, "tre200dn": -1.0, "rre150d0": 1.0, "sre000d0": 120.0},
+                     index=pd.date_range("2026-12-06", periods=10, freq="D", tz="UTC"))
+    hist = pd.DataFrame({"tre200d0": 1.0, "rre150d0": 2.0, "sre000d0": 90.0}, index=pd.date_range("1991-01-01", "2020-12-31", freq="D", tz="UTC"))
+    files = {"now": now, "recent": d, "historical": hist}
+    monkeypatch.setattr(observations, "station_file", lambda col, ab, gran, freq: files[freq])
+    out = observations.key_station("PAY", tmp_path)
+    assert len(out["days"]) == 8 and out["Tanom"][0] == 1.0 and out["rrnorm"] == 16.0
+    assert observations.key_station("PAY", tmp_path)["Tanom"] == out["Tanom"]  # second call reads the cached climatology
+
+
+def test_cosmo_definitions_path():
+    import icon_eps
+
+    icon_eps.set_cosmo_definitions()
+    try:
+        import eccodes_cosmo_resources
+    except ImportError:
+        return
+    assert os.environ["ECCODES_DEFINITION_PATH"].startswith(str(eccodes_cosmo_resources.get_definitions_path()))

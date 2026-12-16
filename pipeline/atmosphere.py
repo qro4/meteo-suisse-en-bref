@@ -99,15 +99,23 @@ def run() -> dict:
     items = search(COL, (now - timedelta(days=4)).strftime("%Y-%m-%dT00:00:00Z"), now.strftime("%Y-%m-%dT23:59:59Z"))
     if not items:
         items = get(f"{STAC}/collections/{COL}/items?limit=100").json().get("features", [])
-    assets = []
+    assets, seen = [], {}
     for it in items:
-        for k, v in (it.get("assets") or {}).items():
+        al = it.get("assets") or {}
+        if not any(str(v.get("href", k)).lower().endswith(".csv") for k, v in al.items()):
+            # search results can come without the file list: ask the item itself
+            js = get(f"{STAC}/collections/{COL}/items/{it['id']}").json()
+            al = js.get("assets") or {}
+            it.setdefault("properties", js.get("properties", {}))
+        seen[it["id"]] = list(al)[:6]
+        for k, v in al.items():
             name = v.get("href", k).rsplit("/", 1)[-1].lower()
             if name.endswith(".csv") and "_meta_" not in name:
                 assets.append((name, v, it.get("properties", {}).get("datetime") or ""))
-    print(f"sounding: {len(items)} items ({[it['id'] for it in items][:8]}), csv assets e.g. {[a[0] for a in assets][:6]}")
+    print(f"sounding: {len(items)} items, assets {seen}, csv e.g. {[a[0] for a in assets][:6]}")
     if not assets:
-        raise RuntimeError(f"no sounding csv among {len(items)} items")
+        raise RuntimeError(f"no sounding csv among {len(items)} items (assets: {seen}); "
+                           "MeteoSwiss lists radio soundings as arriving by the end of January 2027")
     rank = lambda a: (("_now" in a[0]) * 2 + ("_recent" in a[0]), a[2], a[1].get("updated", ""), a[0])
     key, a, _ = max(assets, key=rank)
     df = last_sounding(read_station_csv(get(a["href"]).content))

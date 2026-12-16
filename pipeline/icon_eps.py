@@ -24,16 +24,26 @@ from ogd import r1
 MEMBER_DIMS = ("number", "member", "realization", "eps")
 
 
+def set_cosmo_definitions() -> None:
+    """ICON-CH GRIB files need the COSMO definitions in front of the standard ecCodes ones."""
+    try:
+        import eccodes
+        import eccodes_cosmo_resources
+    except ImportError:
+        return
+    cosmo = str(eccodes_cosmo_resources.get_definitions_path())
+    current = str(eccodes.codes_definition_path())
+    if cosmo not in current.split(":"):
+        path = f"{cosmo}:{current}"
+        os.environ["ECCODES_DEFINITION_PATH"] = path
+        eccodes.codes_set_definitions_path(path)
+
+
 def fetch(collection: str, variable: str, hours: list[int]):
     """Return (values[member, step, cell], lat[cell], lon[cell], ref_time, steps_h) for control + perturbed."""
     import earthkit.data as ekd
 
-    try:
-        import eccodes_cosmo_resources
-
-        os.environ.setdefault("ECCODES_DEFINITION_PATH", eccodes_cosmo_resources.get_definitions_path())
-    except ImportError:
-        pass
+    set_cosmo_definitions()
     ekd.config.set("cache-policy", "temporary")
     parts, lat = [], None
     for pert in (False, True):

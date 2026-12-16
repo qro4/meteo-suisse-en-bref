@@ -20,7 +20,7 @@ from ogd import DATA, get, r1, read_station_csv, station_file
 
 SMN = "ch.meteoschweiz.ogd-smn"
 NBCN = "ch.meteoschweiz.ogd-nbcn"
-CLIMATE_STATIONS = ["BAS", "BER", "GVE", "SMA", "LUG", "SIO", "CHU", "DAV", "SAE", "NEU", "SAM", "OTL", "LUZ", "PAY", "JUN"]
+CLIMATE_STATIONS = ["BAS", "BER", "GVE", "SMA", "LUG", "SIO", "DAV", "SAE", "NEU", "SAM", "OTL", "LUZ", "PAY", "JUN"]
 
 
 # ---------------------------------------------------------------- current values, all stations
@@ -57,7 +57,7 @@ def daily_climatology(df: pd.DataFrame) -> pd.DataFrame:
     for col in ("tre200d0", "tre200dx", "tre200dn", "rre150d0", "sre000d0"):
         if col not in d:
             continue
-        s = d[col].groupby(d.index.dayofyear).mean().reindex(range(1, 367)).interpolate(limit_direction="both")
+        s = d[col].groupby(d.index.day_of_year).mean().reindex(range(1, 367)).interpolate(limit_direction="both")
         ext = pd.concat([s.iloc[-15:], s, s.iloc[:15]])
         out[col] = ext.rolling(31, center=True).mean().iloc[15:-15].values
     return pd.DataFrame(out, index=range(1, 367))
@@ -82,7 +82,7 @@ def key_station(abbr: str, cache: Path, days: int = 8) -> dict:
     h = now.resample("30min").last()
     rr = now["rre150z0"].resample("1h").sum(min_count=1) if "rre150z0" in now else None
     tail = d.iloc[-days:]
-    doy = tail.index.dayofyear.clip(upper=366)
+    doy = np.minimum(np.asarray(tail.index.day_of_year), 366)
     out = {
         "a": abbr,
         "time": now.index.max().isoformat(),
