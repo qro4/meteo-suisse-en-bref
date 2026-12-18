@@ -143,6 +143,12 @@ def draw_map(field, extent, *, levels, colors, label: str, under=None, mask_outs
     if field is not None:
         f = np.ma.masked_invalid(np.asarray(field, float))
         f = np.ma.masked_less(f, levels[0])
+        if mask_outside:  # only inside Switzerland, the field's grid being the 2 km target grid over WIN
+            ny, nx = f.shape
+            e = np.linspace(extent[0], extent[1], nx, endpoint=False) + (extent[1] - extent[0]) / nx / 2
+            n = np.linspace(extent[3], extent[2], ny, endpoint=False) - (extent[3] - extent[2]) / ny / 2
+            EE, NN = np.meshgrid(e, n)
+            f = np.ma.masked_where(~ch_mask(EE, NN), f)
         cmap = ListedColormap(colors)
         if under:
             cmap.set_under(under)

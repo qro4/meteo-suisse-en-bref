@@ -120,6 +120,8 @@ details{margin-top:14px}
 .cams b{display:block;color:var(--blue);text-decoration:underline;text-underline-offset:3px}
 .cams b::after{content:"\00a0↗";text-decoration:none}
 .cams a:hover b,.cams a:focus-visible b{color:var(--red)}
+.euwrap{position:relative;display:inline-block;max-width:980px;width:100%;cursor:crosshair}
+.euwrap img{display:block;width:100%}
 .tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 10px;font-size:13px;line-height:1.4;max-width:290px;display:none;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .tip b{font-size:15px}.tip .tm{display:block;opacity:.75;font-size:12px}
 svg.hv{cursor:crosshair;touch-action:pan-y}
@@ -146,7 +148,7 @@ footer{font-size:14px;color:var(--mute)}
   <p class="lede" id="lede">Chargement des données…</p>
   <div class="figs" id="figs"></div>
 </div></header>
-<nav class="nav" aria-label="Sections"><a href="#prevision">Prévisions</a><a href="#nowcast">Nowcasting</a><a href="#ensemble">Ensemble ICON</a><a href="#europe">Cartes Europe</a><a href="#saison">Saison</a><a href="#solaire">Solaire</a><a href="#pvcalc">Calculateur solaire</a><a href="#brouillard">Brouillard</a><a href="#maintenant">Maintenant</a><a href="#semaine">Sept derniers jours</a><a href="#radar">Radar</a><a href="#sol">Humidité du sol</a><a href="#atmosphere">Atmosphère</a><a href="#climat">Climat</a><a href="#webcams">Webcams</a><a href="#sources">Sources</a></nav>
+<nav class="nav" aria-label="Sections"><a href="#prevision">Prévisions</a><a href="#nowcast">Nowcasting</a><a href="#ensemble">Ensemble ICON</a><a href="#europe">Cartes Europe</a><a href="#saison">Saison</a><a href="#pvcalc">Solaire</a><a href="#brouillard">Brouillard</a><a href="#maintenant">Maintenant</a><a href="#semaine">Sept derniers jours</a><a href="#radar">Radar</a><a href="#sol">Humidité du sol</a><a href="#atmosphere">Atmosphère</a><a href="#climat">Climat</a><a href="#webcams">Webcams</a><a href="#sources">Sources</a></nav>
 
 <section class="band" id="prevision"><div class="wrap">
   <h2 id="hFc">Les neuf prochains jours</h2>
@@ -192,11 +194,16 @@ footer{font-size:14px;color:var(--mute)}
       <div class="ctrl"><div class="seg" id="ch1Seg" role="group" aria-label="Seuil"><button aria-pressed="true" data-v="p1">Plus de 1 mm</button><button aria-pressed="false" data-v="p10">Plus de 10 mm</button></div></div>
       <img class="mapimg" id="ch1Img" alt="Probabilité de précipitations ICON-CH1-EPS"><p class="note" id="ch1Note"></p></div>
     <div class="panel"><h3>Quelle confiance accorder à la prévision ?</h3>
-      <p class="note">Écart entre les membres 10 % et 90 % de la température à 2 m, par ville. Plus la bande s'élargit, moins la prévision est sûre.</p>
-      <div class="fig" style="min-height:260px"><svg id="sSpread"></svg></div>
-      <h3 style="margin-top:14px">Erreur des prévisions passées</h3>
-      <p class="note" id="verNote"></p>
-      <div class="rows" id="ver"></div></div>
+      <p class="note">Écart entre les membres 10 % et 90 % de la température à 2 m, par ville. Plus la bande s'élargit, moins la prévision est sûre. Survolez une courbe pour lire ses valeurs, cliquez pour choisir la ville.</p>
+      <div class="fig" style="min-height:280px"><svg id="sSpread"></svg></div></div>
+  </div>
+  <div class="panel" style="margin-top:18px" id="verPanel"><h3>Erreur des prévisions passées</h3>
+    <p class="note" id="verNote"></p>
+    <div class="ctrl"><div class="seg" id="verVar" role="group" aria-label="Variable"></div><div class="seg" id="verView" role="group" aria-label="Vue"><button aria-pressed="true" data-v="lead">Par échéance</button><button aria-pressed="false" data-v="month">Par mois</button></div><div class="seg" id="verStat" role="group" aria-label="Mesure"><button aria-pressed="true" data-v="mae">Erreur moyenne</button><button aria-pressed="false" data-v="bias">Biais</button></div></div>
+    <div class="chips" id="verChips"></div>
+    <div class="fig" style="min-height:300px"><svg id="sVer"></svg></div>
+    <div class="rows" id="ver"></div>
+    <p class="note">Erreur moyenne : écart absolu moyen entre prévision et mesure ; biais : écart moyen avec son signe (positif = prévision trop haute). Chaque jour, le premier run de chaque source est archivé, puis comparé aux mesures des stations quand le jour est passé. « Par mois » utilise les prévisions de la veille (échéance 1 jour). Les modèles sont pris à la maille la plus proche, sans correction d'altitude : en montagne, une partie de leur erreur vient de là.</p>
   </div>
 </div></section>
 
@@ -205,7 +212,8 @@ footer{font-size:14px;color:var(--mute)}
   <p class="lead" id="euLead"></p>
   <div class="ctrl"><label for="euModel" class="note">Modèle</label><select id="euModel"></select><div class="seg" id="euProd" role="group" aria-label="Carte"></div></div>
   <div class="player"><button class="btn" id="euPlay" style="border:1px solid var(--ink)">▶</button><input type="range" id="euT" min="0" value="0" aria-label="Échéance"><span class="when" id="euWhen"></span></div>
-  <img class="mapimg" id="euImg" alt="Carte de prévision sur l'Europe" style="max-width:980px">
+  <div class="euwrap" id="euWrap"><img class="mapimg" id="euImg" alt="Carte de prévision sur l'Europe" style="max-width:980px"></div>
+  <div class="legend" id="legEu" style="margin-top:6px"></div>
   <p class="note" id="euNote"></p>
 </div></section>
 
@@ -216,26 +224,6 @@ footer{font-size:14px;color:var(--mute)}
   <div class="scroll"><div class="fogg seas" id="seasGrid"></div></div>
   <div class="legend" id="legSeas" style="margin-top:8px"></div>
   <p class="note" id="seasNote"></p>
-</div></section>
-
-<section class="band" id="solaire"><div class="wrap">
-  <h2>Le potentiel solaire</h2>
-  <p class="lead" id="pvLead"></p>
-  <div class="figs" id="pvFigs"></div>
-  <div class="grid2">
-    <div class="panel"><h3>Production attendue par jour, kWh par kWc</h3>
-      <div class="ctrl"><label for="pvSrc" class="note">Modèle</label><select id="pvSrc"></select></div>
-      <div class="scroll"><table class="pvt" id="pvTab"></table></div></div>
-    <div class="panel"><h3 id="pvMapT">Carte de la production du jour</h3>
-      <div class="ctrl"><div class="seg" id="pvSeg" role="group" aria-label="Jour"></div></div>
-      <img class="mapimg" id="pvImg" alt="Carte de la production photovoltaïque potentielle"><div class="legend" id="legPv"></div></div>
-  </div>
-  <div class="panel" style="margin-top:18px"><h3>Puissance heure par heure, kW par kWc</h3>
-    <div class="ctrl"><label for="pvCity" class="note">Ville</label><select id="pvCity"></select></div>
-    <div class="chips" id="pvChips"></div>
-    <div class="fig" style="min-height:300px"><svg id="sPv"></svg></div>
-    <p class="note">La courbe MétéoSuisse part de l'ensoleillement prévu heure par heure par MétéoSuisse, qui combine modèles et observations : elle reproduit mieux le brouillard et le stratus que les modèles seuls, C-LAEF en particulier, qui les dissipe souvent trop tôt.</p>
-    <p class="note">Installation de référence : 1 kWc orientée plein sud, inclinée à 30°. Le rayonnement global prévu est réparti en lumière directe et diffuse, projeté sur les panneaux, puis corrigé de la température des cellules et de 14 % de pertes. C'est un potentiel : l'ombre, la neige sur les panneaux et la saleté ne sont pas prises en compte. Pointillé : ciel clair, le maximum possible.</p></div>
 </div></section>
 
 <section class="band" id="pvcalc"><div class="wrap">
@@ -254,6 +242,27 @@ footer{font-size:14px;color:var(--mute)}
     <div class="scroll"><table class="pvt" id="cxTab"></table></div>
     <p class="note">Orientation : 0° = sud, −90° = est, +90° = ouest. Puissance crête = surface × rendement. Même modèle que plus haut (lumière directe et diffuse, température des cellules, 14 % de pertes) ; l'ombre portée, la neige sur les panneaux et l'onduleur ne sont pas modélisés. Le calcul se fait dans votre navigateur : rien n'est envoyé.</p></div>
 </div></section>
+
+<section class="band" id="solaire"><div class="wrap">
+  <h2>Le potentiel solaire, ville par ville</h2>
+  <p class="lead" id="pvLead"></p>
+  <div class="figs" id="pvFigs"></div>
+  <div class="grid2">
+    <div class="panel"><h3>Production attendue par jour, kWh par kWc</h3>
+      <div class="ctrl"><label for="pvSrc" class="note">Modèle</label><select id="pvSrc"></select></div>
+      <div class="scroll"><table class="pvt" id="pvTab"></table></div></div>
+    <div class="panel"><h3 id="pvMapT">Carte de la production du jour</h3>
+      <div class="ctrl"><div class="seg" id="pvSeg" role="group" aria-label="Jour"></div></div>
+      <img class="mapimg" id="pvImg" alt="Carte de la production photovoltaïque potentielle"><div class="legend" id="legPv"></div></div>
+  </div>
+  <div class="panel" style="margin-top:18px"><h3>Puissance heure par heure, kW par kWc</h3>
+    <div class="ctrl"><label for="pvCity" class="note">Ville</label><select id="pvCity"></select></div>
+    <div class="chips" id="pvChips"></div>
+    <div class="fig" style="min-height:300px"><svg id="sPv"></svg></div>
+    <p class="note">La courbe MétéoSuisse part de l'ensoleillement prévu heure par heure par MétéoSuisse, qui combine modèles et observations : elle reproduit mieux le brouillard et le stratus que les modèles seuls, C-LAEF en particulier, qui les dissipe souvent trop tôt.</p>
+    <p class="note">Installation de référence : 1 kWc orientée plein sud, inclinée à 30°. Le rayonnement global prévu est réparti en lumière directe et diffuse, projeté sur les panneaux, puis corrigé de la température des cellules et de 14 % de pertes. C'est un potentiel : l'ombre, la neige sur les panneaux et la saleté ne sont pas prises en compte. Pointillé : ciel clair, le maximum possible.</p></div>
+</div></section>
+
 
 <section class="band" id="brouillard"><div class="wrap">
   <h2>Brouillard et stratus</h2>
@@ -297,9 +306,10 @@ footer{font-size:14px;color:var(--mute)}
 <section class="band" id="sol"><div class="wrap">
   <h2>Humidité du sol</h2>
   <p class="lead" id="soilLead"></p>
+  <div class="ctrl"><span class="note">Profondeur</span><div class="seg" id="soilSeg" role="group" aria-label="Profondeur"></div></div>
   <div class="grid3">
-    <div class="panel"><h3>Maintenant, couche 0–7 cm</h3><img class="mapimg" id="soilNow" alt="Humidité du sol"><div class="legend" id="legSoil"></div></div>
-    <div class="panel"><h3>Évolution sur 5 jours</h3><img class="mapimg" id="soilD5" alt="Évolution de l'humidité du sol"><p class="note">Brun : le sol s'assèche ; vert-bleu : il s'humidifie.</p></div>
+    <div class="panel"><h3 id="soilNowT">Maintenant, couche 0–7 cm</h3><img class="mapimg" id="soilNow" alt="Humidité du sol"><div class="legend" id="legSoil"></div></div>
+    <div class="panel"><h3>Évolution sur 5 jours</h3><img class="mapimg" id="soilD5" alt="Évolution de l'humidité du sol"><div class="legend" id="legSoilD"></div><p class="note">Brun : le sol s'assèche ; vert-bleu : il s'humidifie.</p></div>
     <div class="panel"><h3>Aux villes, m³/m³</h3><div class="scroll"><table id="soilTab"></table></div></div>
   </div>
 </div></section>
@@ -662,24 +672,77 @@ if (ch1) {
 
 fig('sSpread', (s, W, H) => {
   const k = C(); if (!ch2) { s.innerHTML = ''; return; }
-  const m = { l: 36, r: 84, t: 10, b: 24 }, hs = ch2.plumes[CITIES[0]].T.h, x = lin(0, hs[hs.length - 1], m.l, W - m.r);
-  const series = CITIES.filter((a) => ch2.plumes[a]).map((a) => ({ a, v: ch2.plumes[a].T.q90.map((q, i) => q - ch2.plumes[a].T.q10[i]) }));
-  const vmax = Math.ceil(Math.max(2, ...series.flatMap((s) => s.v))), y = lin(0, vmax, H - m.b, m.t);
+  const m = { l: 36, r: 84, t: 10, b: 24 }, hs = ch2.plumes[CITIES.find((a) => ch2.plumes[a])].T.h, x = lin(0, hs[hs.length - 1], m.l, W - m.r);
+  const series = CITIES.filter((a) => ch2.plumes[a]).map((a) => ({ a, p: ch2.plumes[a].T, v: ch2.plumes[a].T.q90.map((q, i) => q - ch2.plumes[a].T.q10[i]) }));
+  const vmax = Math.ceil(Math.max(2, ...series.flatMap((sr) => sr.v))), y = lin(0, vmax, H - m.b, m.t);
   let g = '';
-  for (const v of nice(0, vmax, 3)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
-  for (const h of hs.filter((h) => h % 24 === 0)) g += `<text x="${x(h)}" y="${H - 6}" text-anchor="middle">${h} h</text>`;
-  for (const sr of series) if (sr.a !== city) g += `<path d="${path(hs.map(x), sr.v.map(y))}" fill="none" stroke="${k.mute}" stroke-opacity=".5"/>`;
+  for (const v of nice(0, vmax, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${v}°</text>`;
+  for (const h of hs.filter((h) => h % 24 === 0)) g += `<line class="ax" x1="${x(h)}" x2="${x(h)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(h)}" y="${H - 6}" text-anchor="middle">${esc(fDay.format(new Date(ch2ref.getTime() + h * 3.6e6)))}</text>`;
+  for (const sr of series) if (sr.a !== city) g += `<path d="${path(hs.map(x), sr.v.map(y))}" fill="none" stroke="${k.mute}" stroke-opacity=".5" data-a="${sr.a}"/>`;
   const sel = series.find((sr) => sr.a === city) || series[0];
   g += `<path d="${path(hs.map(x), sel.v.map(y))}" fill="none" stroke="${k.red}" stroke-width="2.5"/><text x="${W - m.r + 6}" y="${y(sel.v[sel.v.length - 1]) + 4}" class="lab">${esc(ST[sel.a].n)} ${num(sel.v[sel.v.length - 1], 1)}°</text>`;
+  g += '<path class="hovpath" fill="none" stroke="' + k.ink + '" stroke-width="2"/>';
   s.innerHTML = g;
+  let hovA = null;
+  const nearestSeries = (px, py) => { const i = nearestIdx(hs.map(x), px); let b = sel, d = Infinity; for (const sr of series) { const dd = Math.abs(y(sr.v[i]) - py); if (dd < d) { d = dd; b = sr; } } return { i, sr: b }; };
+  hover(s, (px, py) => {
+    if (px < m.l || px > W - m.r) return null;
+    const { i, sr } = nearestSeries(px, py);
+    if (sr.a !== hovA) { hovA = sr.a; const hp = s.querySelector('.hovpath'); if (hp) hp.setAttribute('d', sr.a === sel.a ? '' : path(hs.map(x), sr.v.map(y))); }
+    const t = ch2ref.getTime() + hs[i] * 3.6e6;
+    return { x: x(hs[i]), y0: m.t, y1: H - m.b, html: `<b>${esc(ST[sr.a].n)} : ${num(sr.v[i], 1)} °C</b><span class="tm">${esc(fTip.format(new Date(t)))} · +${hs[i]} h</span>${esc(L('Membres 10 % à 90 %'))} : ${num(sr.p.q10[i], 1)} ${esc(L('à'))} ${num(sr.p.q90[i], 1)} °C<br>${esc(L('Médiane'))} : ${num(sr.p.q50[i], 1)} °C<br><span class="tm">${esc(L('Cliquez pour choisir cette ville.'))}</span>` };
+  });
+  s.onclick = (e) => { const r = s.getBoundingClientRect(); const { sr } = nearestSeries(e.clientX - r.left, e.clientY - r.top); city = sr.a; $('city').value = city; table(); figs.forEach((f) => f()); };
 });
 {
-  const v = B.verify || {};
-  if (v.lead && v.lead.length) {
-    const mx = Math.max(...v.mae);
-    $('verNote').textContent = LT`Erreur absolue moyenne de la température maximale prévue par MétéoSuisse, sur ${v.days} jours vérifiés aux ${keyArr.length} stations. Biais moyen ${num(v.bias, 1, true)} °C.`;
-    $('ver').innerHTML = v.lead.map((l, i) => `<div class="row"><div>${l === 0 ? L('Le jour même') : l === 1 ? L('1 jour avant') : LT`${l} jours avant`}</div><div class="tr"><div class="b" style="width:${(v.mae[i] / mx) * 100}%;background:var(--ink)"></div></div><div class="v">${num(v.mae[i], 1)} °C</div></div>`).join('');
-  } else $('verNote').textContent = L("La vérification se remplit au fil des jours : chaque premier run de la journée est archivé, puis comparé aux mesures.");
+  const V = B.verify || {};
+  const VARS = [['tx', L('Maximum'), '°C'], ['tn', L('Minimum'), '°C'], ['rr', L('Pluie'), 'mm'], ['sun', L('Soleil'), 'h'], ['ghi', L('Rayonnement'), 'W/m²']];
+  const SRCC = { local: '#e4002b', icon: '#111111', ifs: '#1f5fa8', aifs: '#0f8b8d', arome: '#7a3fb0', claef: '#d07000' };
+  const SRCN = { local: L('Prévision locale MétéoSuisse'), icon: 'ICON-CH2-EPS', ifs: 'IFS', aifs: 'AIFS', arome: 'AROME', claef: 'C-LAEF' };
+  if (V.vars && Object.keys(V.vars).length) {
+    const avail = VARS.filter(([k]) => V.vars[k]);
+    let vv = avail[0][0], view = 'lead', stat = 'mae';
+    const on = {}; Object.keys(SRCN).forEach((k) => (on[k] = true));
+    $('verVar').innerHTML = avail.map(([k, n], i) => `<button aria-pressed="${i === 0}" data-v="${k}">${esc(n)}</button>`).join('');
+    const seg = (id, f) => { $(id).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; for (const x of $(id).children) x.setAttribute('aria-pressed', x === b); f(b.dataset.v); figs.forEach((g) => g()); }; };
+    seg('verVar', (v) => (vv = v)); seg('verView', (v) => (view = v)); seg('verStat', (v) => (stat = v));
+    $('verChips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; on[b.dataset.m] = !on[b.dataset.m]; figs.forEach((g) => g()); };
+    $('verNote').textContent = LT`${V.days} jours vérifiés depuis le ${fmt({ day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(V.since + 'T12:00:00Z'))}, ${V.towns} stations.`;
+    fig('sVer', (sv, W, H) => {
+      const k = C(), unit = VARS.find((x) => x[0] === vv)[2], D = V.vars[vv][view === 'lead' ? 'by_lead' : 'by_month'] || {};
+      const srcs = Object.keys(D).filter((s2) => SRCN[s2]);
+      $('verChips').innerHTML = srcs.map((s2) => `<button data-m="${s2}" aria-pressed="${on[s2]}"><i style="background:${SRCC[s2]}"></i>${esc(SRCN[s2])}</button>`).join('');
+      const vis = srcs.filter((s2) => on[s2]);
+      if (!vis.length) { sv.innerHTML = `<text x="10" y="20">${esc(L('Aucune donnée pour ce choix.'))}</text>`; return; }
+      const xs = view === 'lead' ? [...new Set(vis.flatMap((s2) => D[s2].lead))].sort((a, b) => a - b) : [...new Set(vis.flatMap((s2) => D[s2].month))].sort();
+      const vals = vis.flatMap((s2) => D[s2][stat]).filter((v) => v != null);
+      const lo = stat === 'bias' ? Math.min(0, ...vals) : 0, hi = Math.max(stat === 'bias' ? 0.5 : 1, ...vals);
+      const m = { l: 44, r: 14, t: 12, b: 28 }, x = lin(0, Math.max(1, xs.length - 1), m.l + 10, W - m.r - 10), y = lin(lo, hi * 1.1, H - m.b, m.t);
+      let g = '';
+      for (const v of nice(lo, hi * 1.1, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"${v === 0 ? ` stroke="${k.ink}"` : ''}/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, Math.abs(hi) < 5 ? 1 : 0)}</text>`;
+      const lab = (xv) => (view === 'lead' ? (xv === 0 ? L('jour même') : `J−${xv}`) : fmt({ month: 'short', year: '2-digit' }).format(new Date(xv + '-15T12:00:00Z')));
+      xs.forEach((xv, n) => { g += `<text x="${x(n)}" y="${H - 8}" text-anchor="middle">${esc(lab(xv))}</text>`; });
+      g += `<text x="${m.l}" y="${m.t - 2}" class="lab">${esc(unit)}</text>`;
+      for (const s2 of vis) {
+        const d = D[s2], key = view === 'lead' ? d.lead : d.month;
+        const pts = xs.map((xv, n) => { const i = key.indexOf(xv); return i < 0 || d[stat][i] == null ? null : [x(n), y(d[stat][i])]; });
+        g += `<path d="${path(pts.map((p2) => (p2 ? p2[0] : null)), pts.map((p2) => (p2 ? p2[1] : null)))}" fill="none" stroke="${SRCC[s2]}" stroke-width="2.2"/>`;
+        for (const p2 of pts) if (p2) g += `<circle cx="${p2[0]}" cy="${p2[1]}" r="3" fill="${SRCC[s2]}"/>`;
+      }
+      sv.innerHTML = g;
+      hover(sv, (px) => {
+        if (px < m.l || px > W - m.r) return null;
+        const n = nearestIdx(xs.map((_, q) => x(q)), px), xv = xs[n];
+        const rows = vis.map((s2) => { const d = D[s2], key = view === 'lead' ? d.lead : d.month, i = key.indexOf(xv); if (i < 0) return ''; return `<span style="color:${SRCC[s2]};filter:brightness(1.6)">■</span> ${esc(SRCN[s2])} : <b style="font-size:13px">${num(d[stat][i], 1, stat === 'bias')} ${esc(unit)}</b>${d.hit ? ` · ${num(d.hit[i], 0)} % ${esc(L('de jours pluie/sec justes'))}` : ''} <span class="tm" style="display:inline">(${d.n[i]})</span><br>`; }).join('');
+        return { x: x(n), y0: m.t, y1: H - m.b, html: `<span class="tm">${esc(view === 'lead' ? (xv === 0 ? L('Prévision du jour même') : LT`Prévision faite ${xv} jour(s) avant`) : fmt({ month: 'long', year: 'numeric' }).format(new Date(xv + '-15T12:00:00Z')))}</span>${rows}` };
+      });
+    });
+  } else if (V.lead && V.lead.length) {
+    const mx = Math.max(...V.mae);
+    $('verNote').textContent = LT`Erreur absolue moyenne de la température maximale prévue par MétéoSuisse, sur ${V.days} jours vérifiés aux ${keyArr.length} stations. Biais moyen ${num(V.bias, 1, true)} °C.`;
+    $('ver').innerHTML = V.lead.map((l, i) => `<div class="row"><div>${l === 0 ? L('Le jour même') : l === 1 ? L('1 jour avant') : LT`${l} jours avant`}</div><div class="tr"><div class="b" style="width:${(V.mae[i] / mx) * 100}%;background:var(--ink)"></div></div><div class="v">${num(V.mae[i], 1)} °C</div></div>`).join('');
+    ['verVar', 'verView', 'verStat'].forEach((id) => ($(id).hidden = true)); $('sVer').parentElement.hidden = true;
+  } else { $('verNote').textContent = L("La vérification se remplit au fil des jours : chaque premier run de la journée est archivé, puis comparé aux mesures."); ['verVar', 'verView', 'verStat'].forEach((id) => ($(id).hidden = true)); $('sVer').parentElement.hidden = true; }
 }
 
 // ---------------------------------------------------------------- model comparison
@@ -728,7 +791,8 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
     $('ncPlay').onclick = () => { if (timer) { clearInterval(timer); timer = null; $('ncPlay').textContent = '▶'; return; } $('ncPlay').textContent = '❚❚'; timer = setInterval(() => { i = (i + 1) % NC.frames.length; show(); }, 700); };
     show();
     const fm = NC.fc_min || NC.points[Object.keys(NC.points)[0]].fc.map((_, k) => (k + 1) * 5), horizon = Math.max(...fm);
-    $('ncLead').textContent = LT`Dernière image radar : ${fHM.format(new Date(NC.t0))}. Les échos sont déplacés selon leur mouvement des 30 dernières minutes, jusqu'à ${horizon >= 120 ? horizon / 60 + ' heures' : horizon + ' minutes'}. Fiable pour la première heure ; au-delà de deux heures, l'extrapolation ne fait ni naître ni mourir les averses et devient indicative.`;
+    const bl = NC.blend;
+    $('ncLead').textContent = bl ? LT`Dernière image radar : ${fHM.format(new Date(NC.t0))}. Les échos sont d'abord déplacés selon leur mouvement des 30 dernières minutes, puis la prévision passe progressivement au modèle ICON-CH1 de MétéoSuisse (1 km) : radar à 65 % après une heure, 35 % après deux, modèle seul dès quatre heures. Ainsi, les averses peuvent naître et mourir au-delà de la première heure.` : LT`Dernière image radar : ${fHM.format(new Date(NC.t0))}. Les échos sont déplacés selon leur mouvement des 30 dernières minutes, jusqu'à ${horizon >= 120 ? horizon / 60 + ' heures' : horizon + ' minutes'}. Fiable pour la première heure ; au-delà de deux heures, l'extrapolation ne fait ni naître ni mourir les averses et devient indicative.`;
     const want = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360], steps = want.map((w) => fm.indexOf(w)).filter((k) => k >= 0);
     const rc = (v) => (v == null || v < 0.1 ? 'transparent' : v < 1 ? '#d8ecf3' : v < 5 ? '#6fb7d6' : v < 20 ? '#226ba8' : '#8b2f8c');
     $('ncGrid').style.gridTemplateColumns = `7.5em repeat(${steps.length + 1},minmax(34px,1fr))`;
@@ -747,13 +811,38 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
     $('euProd').innerHTML = Object.entries(E.products).map(([k, v], n) => `<button aria-pressed="${n === 0}" data-p="${k}">${esc({ mslp_jet: L('Pression et jet'), z500_t850: L('500 hPa et T850'), precip: L('Précipitations'), t2m: 'T 2 m' }[k] || k)}</button>`).join('');
     const steps = () => E.models[model].frames[prod] || [];
     const show = () => {
-      const st = steps(); if (!st.length) { $('euImg').removeAttribute('src'); $('euWhen').textContent = 'indisponible'; return; }
+      const st = steps(); if (!st.length) { $('euImg').removeAttribute('src'); $('euWhen').textContent = L('indisponible'); const mi = E.models[model].missing; $('euNote').textContent = L('Cette carte manque pour ce modèle dans ce run.') + (mi && mi.length ? ' ' + LT`Champs absents : ${mi.join(', ')}.` : ''); legEu(); return; }
       i = Math.min(i, st.length - 1); $('euT').max = st.length - 1; $('euT').value = i;
       const s0 = st[i], ref = new Date(E.models[model].ref);
       $('euImg').src = `maps/${model}/${prod}_${String(s0).padStart(3, '0')}.png`;
       $('euWhen').textContent = `${fDH.format(new Date(ref.getTime() + s0 * 3.6e6))} · +${s0} h`;
-      $('euNote').textContent = LT`${L(E.products[prod])}. Run de ${fDH.format(ref)}, heure suisse. Isobares tous les 4 hPa ; géopotentiel en décamètres.`;
+      $('euNote').textContent = LT`${L(E.products[prod])}. Run de ${fDH.format(ref)}, heure suisse. Isobares tous les 4 hPa ; géopotentiel en décamètres.` + ' ' + L('Survolez la carte pour lire les valeurs.');
+      legEu();
     };
+    // colour scale under the map, and values under the mouse from a 1-degree file loaded on first use
+    const legEu = () => { const sc = E.scales && E.scales[prod]; if (!sc) { $('legEu').innerHTML = ''; return; } legend('legEu', sc.levels, sc.colors, L(sc.unit)); };
+    const vals = {};
+    const getVals = (mk) => { if (!vals[mk]) vals[mk] = fetch(E.models[mk].values || `maps/${mk}/values.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null); return vals[mk]; };
+    const box = E.box || [-20, 40, 33, 68];
+    const euHover = (ev) => {
+      const r = $('euImg').getBoundingClientRect(); if (!r.width) return;
+      const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+      if (fx < 0 || fx > 1 || fy < 0 || fy > 1) { TIP.style.display = 'none'; return; }
+      const lon = box[0] + fx * (box[1] - box[0]), lat = box[3] - fy * (box[3] - box[2]);
+      const st = steps(), s0 = st[i];
+      const place = `${num(Math.abs(lat), 1)}° ${lat >= 0 ? 'N' : 'S'}, ${num(Math.abs(lon), 1)}° ${lon >= 0 ? L('E') : L('O')}`;
+      const paint = (rows) => { TIP.innerHTML = `<span class="tm">${esc(place)} · +${s0} h</span>${rows || esc(L('Chargement…'))}`; TIP.style.display = 'block'; const w = TIP.offsetWidth, h = TIP.offsetHeight; TIP.style.left = Math.min(window.innerWidth - w - 8, ev.clientX + 14) + 'px'; TIP.style.top = Math.max(8, ev.clientY - h - 12) + 'px'; };
+      paint('');
+      getVals(model).then((V) => {
+        if (!V) { paint(esc(L('Valeurs indisponibles pour ce run.'))); return; }
+        const j = Math.round((V.lat[0] - lat) / (V.lat[0] - V.lat[1])), k2 = Math.round((lon - V.lon[0]) / (V.lon[1] - V.lon[0]));
+        const at = (name) => { const a = V.v[name] && V.v[name][String(s0)]; return a && a[j] ? a[j][k2] : null; };
+        const rows = [[L('Pression'), at('msl'), 0, ' hPa'], [L('Température à 2 m'), at('t2m'), 1, ' °C'], [L('Pluie sur 6 h'), at('tp6'), 1, ' mm'], [L('Température à 850 hPa'), at('t850'), 1, ' °C'], [L('Géopotentiel 500 hPa'), at('z500'), 0, ' dam'], [L('Vent à 250 hPa'), at('ws250'), 0, ' km/h']]
+          .filter((x) => x[1] != null).map(([n, v, d, u]) => `${esc(n)} : <b style="font-size:13px">${num(v, d)}${u}</b>`).join('<br>');
+        paint(rows || esc(L('Hors de la carte.')));
+      });
+    };
+    $('euWrap').onpointermove = euHover; $('euWrap').onpointerdown = euHover; $('euWrap').onpointerleave = () => { TIP.style.display = 'none'; };
     $('euModel').onchange = () => { model = $('euModel').value; show(); };
     $('euProd').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; prod = b.dataset.p; for (const x of $('euProd').children) x.setAttribute('aria-pressed', x === b); show(); };
     $('euT').oninput = () => { i = +$('euT').value; show(); };
@@ -985,9 +1074,20 @@ fig('sFogTop', (s, W, H) => {
 {
   const SO = E && E.soil && !E.soil.error ? E.soil : null;
   if (SO) {
-    $('soilNow').src = SO.now_png; $('soilD5').src = SO.d5_png; legend('legSoil', SO.levels, SO.colors, 'm³/m³');
-    $('soilLead').textContent = LT`MétéoSuisse ne publie pas encore ses mesures d'humidité du sol en données ouvertes. Cette section montre l'humidité volumique de la couche 0–7 cm analysée et prévue par l'IFS de l'ECMWF (grille ${SO.resol === '0p1' ? '0,1°' : '0,25°'}, environ ${SO.resol === '0p1' ? 9 : 25} km) : utile pour les tendances régionales, pas pour une parcelle.`;
-    $('soilTab').innerHTML = L('<thead><tr><th>Ville</th><th class="r">Maint.</th><th class="r">+5 j</th></tr></thead><tbody>') + CITIES.filter((a) => SO.points[a]).map((a) => `<tr><td>${esc(ST[a].n)}</td><td class="r">${num(SO.points[a][0], 2)}</td><td class="r">${num(SO.points[a][1], 2)}</td></tr>`).join('') + '</tbody>';
+    const LY = SO.layers && SO.layers.length ? SO.layers : [{ layer: 1, depth: '0–7 cm', now_png: SO.now_png, d5_png: SO.d5_png, points: SO.points }];
+    let li = 0;
+    legend('legSoil', SO.levels, SO.colors, 'm³/m³');
+    if (SO.dlevels) legend('legSoilD', SO.dlevels, SO.dcolors, 'm³/m³');
+    const showSoil = () => {
+      const ly = LY[li];
+      $('soilNow').src = ly.now_png; $('soilD5').src = ly.d5_png;
+      $('soilNowT').textContent = LT`Maintenant, couche ${ly.depth}`;
+      $('soilTab').innerHTML = L('<thead><tr><th>Ville</th><th class="r">Maint.</th><th class="r">+5 j</th></tr></thead><tbody>') + CITIES.filter((a) => ly.points[a]).map((a) => { const d = ly.points[a][1] - ly.points[a][0]; return `<tr><td>${esc(ST[a].n)}</td><td class="r">${num(ly.points[a][0], 2)}</td><td class="r">${num(ly.points[a][1], 2)} <span class="note">${d > 0.005 ? '↑' : d < -0.005 ? '↓' : '→'}</span></td></tr>`; }).join('') + '</tbody>';
+    };
+    $('soilSeg').innerHTML = LY.map((ly, n) => `<button aria-pressed="${n === 0}" data-i="${n}">${esc(ly.depth)}</button>`).join('');
+    $('soilSeg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; li = +b.dataset.i; for (const x of $('soilSeg').children) x.setAttribute('aria-pressed', x === b); showSoil(); };
+    $('soilLead').textContent = LT`MétéoSuisse ne publie pas encore ses mesures d'humidité du sol en données ouvertes. Cette section montre l'humidité volumique du sol analysée et prévue par l'IFS de l'ECMWF, de la surface à près de 3 m de profondeur (grille ${SO.resol === '0p1' ? '0,1°' : '0,25°'}, environ ${SO.resol === '0p1' ? 9 : 25} km, interpolée) : utile pour les tendances régionales, pas pour une parcelle.`;
+    showSoil();
   } else { $('soilLead').textContent = L('Humidité du sol indisponible pour ce run') + (E && E.soil && E.soil.error ? ' : ' + E.soil.error : '.') + L(" Les stations de mesure de MétéoSuisse ne sont pas encore en données ouvertes."); $('soilNow').hidden = $('soilD5').hidden = true; }
 }
 

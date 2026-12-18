@@ -82,17 +82,20 @@ def _client():
 def from_ecmwf(tmp: str) -> dict:
     Client = _client()
     last = None
+    # data.ecmwf.int keeps only the last ~12 runs, so the run of the 1st of the month is gone after three days;
+    # the AWS and Google mirrors keep the archive
     for d0 in init_dates():
-        for resol in ("0p25", "1p0"):
-            for typ in ("fcmean", "em"):
-                path = os.path.join(tmp, f"seas_{d0:%Y%m}_{resol}_{typ}.grib2")
-                try:
-                    Client(source="ecmwf", model="ifs", resol=resol).retrieve(stream="mmsa", date=d0.strftime("%Y%m%d"), time=0, type=typ,
+        for src in ("aws", "google"):
+            for resol in ("1p0", "0p25"):
+                for typ in ("fcmean", "em"):
+                    path = os.path.join(tmp, f"seas_{d0:%Y%m}_{src}_{resol}_{typ}.grib2")
+                    try:
+                        Client(source=src, model="ifs", resol=resol).retrieve(stream="mmsa", date=d0.strftime("%Y%m%d"), time=0, type=typ,
                                                                              fcmonth=list(range(1, MONTHS + 1)), param=["2t", "tp"], target=path)
-                    return _read_mmsa(path, d0)
-                except Exception as e:
-                    last = f"{d0:%Y-%m} {resol} {typ}: {type(e).__name__}: {str(e)[:160]}"
-                    print(f"seasonal ecmwf {last}")
+                        return _read_mmsa(path, d0)
+                    except Exception as e:
+                        last = f"{d0:%Y-%m} {src} {resol} {typ}: {type(e).__name__}: {str(e)[:160]}"
+                        print(f"seasonal ecmwf {last}")
     raise RuntimeError(f"SEAS5 open data not found ({last})")
 
 

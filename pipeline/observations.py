@@ -94,6 +94,7 @@ def key_station(abbr: str, cache: Path, days: int = 8) -> dict:
     rr = now["rre150z0"].resample("1h").sum(min_count=1) if "rre150z0" in now else None
     tail = d.iloc[-days:]
     doy = np.minimum(np.asarray(tail.index.day_of_year), 366)
+    sun_in_minutes = "sre000d0" in d and float(np.nanmax(d["sre000d0"].tail(400).values)) > 24
     out = {
         "a": abbr,
         "time": now.index.max().isoformat(),
@@ -108,7 +109,9 @@ def key_station(abbr: str, cache: Path, days: int = 8) -> dict:
         "Tx": [r1(v) for v in tail.get("tre200dx", [])],
         "Tn": [r1(v) for v in tail.get("tre200dn", [])],
         "rr": [r1(v) for v in tail.get("rre150d0", [])],
-        "sun": [r1(v / 60 if v and v > 24 else v) for v in tail.get("sre000d0", [])],  # minutes -> hours if needed
+        # sunshine is given in minutes; decide on the whole series (a dull day of 20 minutes is not 20 hours)
+        "sun": [r1(v / 60 if sun_in_minutes else v) for v in tail.get("sre000d0", [])],
+        "gr": [r1(v, 0) for v in tail.get("gre000d0", [])],  # daily mean global radiation, W/m2
         "Tanom": [r1(a - b) for a, b in zip(tail.get("tre200d0", []), clim["tre200d0"].reindex(doy).values)] if "tre200d0" in clim else [],
         "rrnorm": r1(clim["rre150d0"].reindex(doy).sum()) if "rre150d0" in clim else None,
         "sunnorm": r1(clim["sre000d0"].reindex(doy).sum() / (60 if clim["sre000d0"].max() > 24 else 1)) if "sre000d0" in clim else None,

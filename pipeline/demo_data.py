@@ -244,6 +244,7 @@ def ecmwf_demo(lf, site: Path):
                             "pv": ecmwf.pv_from_six_hourly(tt, R, T, plat, plon)}
         out["points"][key] = series
         frames = {pr: [] for pr in ecmwf.PRODUCTS}
+        allf = {}
         for st in range(0, 145, 12):
             ph = st / 24 * 0.6
             cx = -5 + st * 0.12
@@ -256,22 +257,38 @@ def ecmwf_demo(lf, site: Path):
             for pr in ecmwf.PRODUCTS:
                 if ecmwf.render(f, lat, lon, st, pr, site / "maps" / key / f"{pr}_{st:03d}.png"):
                     frames[pr].append(st)
-        out["models"][key] = {"name": ecmwf.MODELS[key][1], "ref": t0.isoformat(), "frames": frames}
+            allf.update(f)
+        out["models"][key] = {"name": ecmwf.MODELS[key][1], "ref": t0.isoformat(), "frames": frames, "values": f"maps/{key}/values.json"}
+        import json as _json
+
+        (site / "maps" / key / "values.json").write_text(_json.dumps(ecmwf.hover_values(allf, lat, lon, list(range(0, 145, 12))), separators=(",", ":")))
+    out.update({"box": list(ecmwf.BOX), "aspect": ecmwf.ASPECT,
+                "scales": {p: {"levels": ecmwf.SCALES[p]["levels"], "colors": ecmwf.scale_colors(p), "unit": ecmwf.SCALES[p]["unit"]} for p in ecmwf.SCALES}})
     out["profile"] = profile_demo(ecmwf, t0)
     out["solar"] = solar_demo(out["points"]["ifs"], t0)
     hrs = list(range(0, 73, 6))
     out["inversion"] = {"t": [(t0 + timedelta(hours=h)).isoformat() for h in hrs], "top": [r1(1100 + 60 * np.sin(h / 10), 0) if h < 54 else None for h in hrs],
                         "dT_850_925": [r1(5 - h / 15) for h in hrs]}
+    # soil: a coarse 0.1-degree field per layer, through the real interpolation and drawing
     EE, NN, glat, glon = target_grid(2000)
-    a = alps(EE, NN)
-    levels = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
-    colors = ["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"]
-    ext = (WIN[0], WIN[1], WIN[2], WIN[3])
-    sm = 0.22 + 0.12 * a + 0.02 * np.sin(EE / 40000)
-    out["soil"] = {"ref": t0.isoformat(), "resol": "0p1", "param": "vsw", "levels": levels, "colors": colors,
-                   "now_png": draw_map(sm, ext, levels=levels, colors=colors, label="m3/m3"),
-                   "d5_png": draw_map(0.25 + 0.06 * a + 0.01, ext, levels=[0.15, 0.20, 0.23, 0.245, 0.255, 0.27, 0.30, 0.35], colors=["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"], label="d"),
-                   "points": {c: [r1(0.24 + 0.08 * (point(c)[4] > 1000), 3), r1(0.27 + 0.08 * (point(c)[4] > 1000), 3)] for c in CITIES}}
+    slat, slon = np.arange(48.9, 44.79, -0.1), np.arange(4.5, 12.01, 0.1)
+    SLA, SLO = np.meshgrid(slat, slon, indexing="ij")
+    E_, N_ = wgs84_to_lv95(SLA, SLO)
+    a_c = alps(E_, N_)
+    layers = []
+    for k, depth in ecmwf.SOIL_LAYERS.items():
+        now = 0.20 + 0.10 * a_c + 0.03 * np.sin(SLO * 2.1) + 0.02 * k
+        later = now + (0.03 - 0.012 * k) * np.exp(-((SLO - 7.5) ** 2) / 2) - 0.01 * a_c
+        gn, gl = ecmwf.smooth_to_grid(slat, slon, now, glat, glon), ecmwf.smooth_to_grid(slat, slon, later, glat, glon)
+        ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+        layers.append({"layer": k, "depth": depth,
+                       "now_png": draw_map(gn, ext, levels=[0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50], colors=["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"], label="m3/m3", mask_outside=True),
+                       "d5_png": draw_map(np.clip(gl - gn, -0.0799, 0.0799), ext, levels=[-0.08, -0.04, -0.02, -0.005, 0.005, 0.02, 0.04, 0.08], colors=["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"], label="d", mask_outside=True),
+                       "points": {c: [r1(0.22 + 0.02 * k + 0.08 * (point(c)[4] > 1000), 3), r1(0.24 + 0.01 * k + 0.08 * (point(c)[4] > 1000), 3)] for c in CITIES}})
+    out["soil"] = {"ref": t0.isoformat(), "resol": "0p1", "param": "vsw", "levels": [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50],
+                   "colors": ["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"],
+                   "dlevels": [-0.08, -0.04, -0.02, -0.005, 0.005, 0.02, 0.04, 0.08], "dcolors": ["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"],
+                   "layers": layers, "now_png": layers[0]["now_png"], "d5_png": layers[0]["d5_png"], "points": layers[0]["points"]}
     return out
 
 
@@ -314,6 +331,29 @@ def solar_demo(points, t0):
         days.append({"d": (t0 + timedelta(days=d)).date().isoformat(), "partial": d == 0, "png": draw_map(y, ext, levels=levels, colors=colors, label="kWh/kWc"),
                      "ch_mean": r1(float(y.mean()), 2), "ratio": 1.1})
     return {"days": days, "levels": levels, "colors": colors}
+
+
+def verify_demo():
+    """Errors as the verification would report them after a few months (values made up)."""
+    leads = list(range(0, 8))
+    base = {"local": 0.8, "icon": 1.2, "ifs": 1.4, "aifs": 1.3, "arome": 1.1, "claef": 1.25}
+    months = ["2026-09", "2026-10", "2026-11", "2026-12"]
+    out = {"vars": {}, "sources": {}, "days": 104, "since": "2026-09-01", "towns": 11}
+    for v, scale, bias in (("tx", 1.0, -0.3), ("tn", 1.1, 0.4), ("rr", 2.4, 0.3), ("sun", 1.6, -0.4), ("ghi", 22, 6)):
+        res = {"by_lead": {}, "by_month": {}}
+        for src, b in base.items():
+            if v == "sun" and src != "local":
+                continue
+            mae = [r1(scale * b * (1 + 0.16 * l) + rng.normal(0, 0.05 * scale), 2) for l in leads]
+            entry = {"lead": leads, "mae": mae, "bias": [r1(bias * scale * (0.5 + 0.1 * l) * (1 if src != "aifs" else -1), 2) for l in leads], "n": [11 * 100] * len(leads)}
+            if v == "rr":
+                entry["hit"] = [r1(90 - 3 * l - 4 * (b - 0.8), 0) for l in leads]
+            res["by_lead"][src] = entry
+            res["by_month"][src] = {"month": months, "mae": [r1(scale * b * (1.1 + 0.2 * np.sin(i)), 2) for i in range(4)],
+                                    "bias": [r1(bias * scale * np.cos(i), 2) for i in range(4)], "n": [300, 310, 300, 180]}
+            out["sources"][src] = src
+        out["vars"][v] = res
+    return out
 
 
 def seasonal_demo():
@@ -382,7 +422,7 @@ def nowcast_demo(site: Path):
         j, i = nowcast.point_index(ext, R.shape[1:], point(c)[2], point(c)[3])
         win = lambda a: float(np.nanmax(a[max(0, j - 2):j + 3, max(0, i - 2):i + 3]))
         pts[c] = {"now": r1(win(R[-1])), "fc": [r1(win(Rf[m])) for m in nowcast.POINT_STEPS]}
-    return {"t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in nowcast.POINT_STEPS], "frames": frames, "points": pts, "levels": nowcast.LEVELS, "colors": nowcast.COLORS}
+    return {"blend": {"model": "ICON-CH1-EPS (contrôle)", "ref": t0.isoformat(), "end_min": nowcast.BLEND_END_MIN}, "t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in nowcast.POINT_STEPS], "frames": frames, "points": pts, "levels": nowcast.LEVELS, "colors": nowcast.COLORS}
 
 
 def fog_demo():
@@ -400,8 +440,7 @@ def build(out: Path, site: Path | None = None):
     lf = local_forecast()
     brief = {"meta": {"built": NOW.isoformat(), "demo": True, "status": {k: "exemple" for k in ("now", "key", "radar", "sounding", "local", "icon", "climate", "ecmwf", "arome", "claef", "nowcast", "fog")}},
              "now": now_points(key), "key": key, "radar": radar(), "sounding": {"error": "no sounding csv among 1 items (assets: {'pay': []}); MeteoSwiss lists radio soundings as arriving by the end of January 2027"}, "local": lf, "icon": icon(lf), "climate": climate(),
-             "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(), "seasonal": seasonal_demo(),
-             "verify": {"lead": [1, 2, 3, 4, 5, 6, 7, 8], "mae": [0.9, 1.1, 1.3, 1.6, 1.8, 2.1, 2.3, 2.6], "n": [210] * 8, "bias": -0.2, "days": 30}}
+             "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(), "seasonal": seasonal_demo(), "verify": verify_demo()}
     save_json(brief, out)
 
 

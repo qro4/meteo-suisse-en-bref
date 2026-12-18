@@ -39,14 +39,15 @@ def set_cosmo_definitions() -> None:
         eccodes.codes_set_definitions_path(path)
 
 
-def fetch(collection: str, variable: str, hours: list[int]):
-    """Return (values[member, step, cell], lat[cell], lon[cell], ref_time, steps_h) for control + perturbed."""
+def fetch(collection: str, variable: str, hours: list[int], members: str = "all"):
+    """Return (values[member, step, cell], lat[cell], lon[cell], ref_time, steps_h) for control + perturbed
+    (members="control": the control run only)."""
     import earthkit.data as ekd
 
     set_cosmo_definitions()
     ekd.config.set("cache-policy", "temporary")
     parts, lat = [], None
-    for pert in (False, True):
+    for pert in ((False,) if members == "control" else (False, True)):
         ds = ekd.from_source("meteoswiss-opendata", collection=collection, variable=variable, ref_time="latest",
                              perturbed=pert, lead_time=[timedelta(hours=h) for h in hours])
         x = ds.to_xarray(time_dims=["forecast_reference_time", "step"], squeeze=False)

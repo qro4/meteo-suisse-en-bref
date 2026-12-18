@@ -412,7 +412,7 @@ def test_every_page_string_is_translated():
     spec.loader.exec_module(tool)
     tr = _json.loads((site / "i18n.json").read_text())
     same = {"FR", "DE", "IT", "EN", "Nowcasting", "Radar", "Webcams", "VQHA80.csv", "(ODIM HDF5, LV95).", "opendatadocs.meteoswiss.ch",
-            "Jungfraujoch, Top of Europe", "Crans-Montana, 2247 m", "{}"}
+            "Jungfraujoch, Top of Europe", "Crans-Montana, 2247 m", "{}", "(ODIM HDF5, LV95)."}
     missing = [k for k in tool.keys() if k not in same and not k.startswith("ch.meteoschweiz.") and any(k not in tr[l] for l in ("en", "de", "it"))]
     assert not missing, missing[:10]
     # placeholders: a translation uses exactly the values of its key
@@ -421,3 +421,57 @@ def test_every_page_string_is_translated():
             n = k.count("{}")
             used = sorted({int(x) for x in __import__("re").findall(r"\{(\d+)\}", v)})
             assert used == list(range(n)), (lang, k, v)
+
+
+# ---------------------------------------------------------------- round 5
+import verification  # noqa: E402
+
+
+def test_claef_never_takes_precipitation_type_for_amount():
+    meta = {"parameters": [{"name": "2t", "long_name": "2 metre temperature", "unit": "degree Celsius"}, {"name": "pt", "long_name": "precipitation type", "unit": "1"},
+                           {"name": "10fg", "long_name": "10 metre wind gust", "unit": "m s-1"}, {"name": "tcc", "long_name": "total cloud cover", "unit": "%"}]}
+    pm = regional_models.geosphere_params(meta)
+    assert pm["P"] is None and pm["gust"] == "10fg" and pm["gust_u"] is None
+    meta["parameters"].append({"name": "tp", "long_name": "total precipitation", "unit": "kg m-2"})
+    assert regional_models.geosphere_params(meta)["P"] == "tp"
+
+
+def test_isolated_process_returns_json(tmp_path):
+    import isolated
+
+    assert isolated.run("nowcast", "blend_weight", 120) == nowcast.blend_weight(120)
+
+
+def test_hover_values_grid():
+    lat = np.arange(68, 32.9, -0.5)
+    lon = np.arange(-20, 40.1, 0.5)
+    LA, LO = np.meshgrid(lat, lon, indexing="ij")
+    f = {("msl", 0, 6): 101300 + 0 * LA, ("2t", 0, 6): 273.15 + LA, ("tp", 0, 6): 0.002 + 0 * LA, ("tp", 0, 0): 0 * LA}
+    hv = ecmwf.hover_values(f, lat, lon, [0, 6])
+    assert hv["steps"] == [6] and len(hv["lat"]) == 36 and len(hv["lon"]) == 61
+    assert hv["v"]["msl"]["6"][0][0] == 1013 and hv["v"]["t2m"]["6"][21][5] == 47.0 and hv["v"]["tp6"]["6"][0][0] == 2.0
+
+
+def test_soil_interpolation_is_smooth():
+    lat, lon = np.array([48.0, 47.0, 46.0]), np.array([6.0, 7.0, 8.0])
+    f = np.array([[0.1, 0.2, 0.3]] * 3)
+    g = ecmwf.smooth_to_grid(lat, lon, f, np.array([[47.5, 47.5]]), np.array([[6.5, 7.25]]))
+    assert np.allclose(g, [[0.15, 0.225]])
+
+
+def test_verification_archive_and_scores(tmp_path):
+    t0 = pd.Timestamp("2026-12-10 06:00", tz="UTC")
+    hrs = pd.date_range(t0, periods=72, freq="1h")
+    brief = {"local": {"points": [{"a": "GVE", "t": [h.isoformat() for h in hrs], "T": [5.0] * 72, "rr": [0.1] * 72, "sun": [30] * 72}]},
+             "ecmwf": {"points": {"ifs": {"GVE": {"t": [(t0 + pd.Timedelta(hours=h)).isoformat() for h in range(0, 73, 6)], "T": [3.0] * 13, "P": [1.0] * 13}}}},
+             "key": [{"a": "GVE", "days": ["2026-12-10", "2026-12-11", "2026-12-12"], "Tx": [6.0, 6.0, 6.0], "Tn": [4.0, 4.0, 4.0], "rr": [2.0, 2.4, 2.4], "sun": [9.0, 9.0, 9.0]}]}
+    verification.archive(tmp_path, t0.to_pydatetime(), brief)
+    verification.archive(tmp_path, t0.to_pydatetime(), brief)  # same day again: no duplicate
+    fc = pd.read_csv(tmp_path / verification.FC)
+    assert set(fc["src"]) == {"local", "ifs"} and not fc.duplicated(subset=["run_day", "src", "a", "day"]).any()
+    v = verification.verify(tmp_path)
+    tx = v["vars"]["tx"]["by_lead"]
+    assert tx["local"]["mae"][tx["local"]["lead"].index(1)] == 1.0 and tx["ifs"]["bias"][0] == -3.0
+    rr = v["vars"]["rr"]["by_lead"]["local"]
+    assert rr["mae"][rr["lead"].index(1)] == 0.0 and rr["hit"][rr["lead"].index(1)] == 100
+    assert v["vars"]["sun"]["by_lead"]["local"]["mae"][1] == 3.0 and "2026-12" in v["vars"]["tx"]["by_month"]["local"]["month"]

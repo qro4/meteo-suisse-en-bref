@@ -23,7 +23,9 @@ import icon_eps  # noqa: E402
 import local_forecast  # noqa: E402
 import observations  # noqa: E402
 import radar  # noqa: E402
-import seasonal  # noqa: E402
+import isolated  # noqa: E402
+import verification  # noqa: E402
+import seasonal  # noqa: E402,F401
 from ogd import save_json  # noqa: E402
 
 
@@ -87,9 +89,9 @@ def main(data_dir: Path, cache: Path, site_dir: Path) -> None:
         "now": obs.get("now"), "key": obs.get("key", []), "climate": step(st, "climat", observations.climate),
         "radar": step(st, "radar", radar.run), "sounding": step(st, "radiosondage", atmosphere.run),
         "local": step(st, "prévisions locales", local_forecast.run, cache), "icon": step(st, "ICON", icon_eps.run),
-        "ecmwf": step(st, "ECMWF", ecmwf.run, site_dir), "regional": step(st, "AROME/C-LAEF", regional_models.run),
+        "ecmwf": step(st, "ECMWF", isolated.run, "ecmwf_maps", "run", site_dir), "regional": step(st, "AROME/C-LAEF", regional_models.run),
         "nowcast": step(st, "nowcast", nowcast.run, site_dir), "fog": step(st, "brouillard", fog.run),
-        "seasonal": step(st, "saisonnier", seasonal.run),
+        "seasonal": step(st, "saisonnier", isolated.run, "seasonal", "run"),
     }
     for k in ("arome", "claef"):
         if isinstance(brief["regional"].get(k), dict) and "error" in brief["regional"][k]:
@@ -102,7 +104,12 @@ def main(data_dir: Path, cache: Path, site_dir: Path) -> None:
     for k in ("soil", "inversion", "profile", "solar"):
         if isinstance(brief["ecmwf"].get(k), dict) and "error" in brief["ecmwf"][k]:
             print(f"ERROR ecmwf {k}: {brief['ecmwf'][k]['error']}")
-    brief["verify"] = local_forecast.verify(cache, brief["key"]) if brief["key"] else {}
+    try:
+        verification.archive(cache, datetime.now(timezone.utc), brief)
+        brief["verify"] = verification.verify(cache)
+    except Exception as e:
+        print(f"ERROR verification: {type(e).__name__}: {e}")
+        brief["verify"] = local_forecast.verify(cache, brief["key"]) if brief["key"] else {}
     for k in ("ch2", "ch1"):
         if isinstance(brief["icon"], dict) and isinstance(brief["icon"].get(k), dict) and "error" in brief["icon"][k]:
             st[f"ICON {k}"] = "erreur"

@@ -149,22 +149,31 @@ def arome() -> dict:
 
 # ---------------------------------------------------------------- C-LAEF (GeoSphere)
 def geosphere_params(meta: dict) -> dict:
-    """Map our variables to the dataset's parameter names, by name first, then by description."""
+    """Map our variables to the dataset's parameter names, by name first, then by description and unit.
+    The 1 km dataset uses GRIB short names (2t, 10u, tcc, ssrd...). Its "pt" is the precipitation *type*, a
+    code without unit: taken for the amount, it gave 1422 mm a day at Crans-Montana."""
     params = meta.get("parameters", [])
     names = {p["name"]: (p.get("long_name", "") + " " + p.get("desc", "")).lower() for p in params}
+    units = {p["name"]: str(p.get("unit", "")).strip().lower() for p in params}
 
-    def find(cands, *words):
+    def find(cands, *words, avoid=(), unit_ok=None):
         for c in cands:
             if c in names:
                 return c
         for n, d in names.items():
-            if all(w in d for w in words):
+            if all(w in d for w in words) and not any(a in d for a in avoid) and (unit_ok is None or unit_ok(units.get(n, ""))):
                 return n
         return None
 
-    return {"T": find(["t2m"], "temperature", "2"), "P": find(["rr_acc", "rr"], "precipitation"),
-            "gust_u": find(["ugust"], "gust", "u"), "gust_v": find(["vgust"], "gust", "v"), "gust": find(["fx", "gust"], "gust"),
-            "u": find(["u10m", "u10"], "10", "eastward"), "v": find(["v10m", "v10"], "10", "northward"),
+    amount = lambda u: u not in ("", "1", "%", "-") and ("kg" in u or "mm" in u or u in ("m",))
+    gust = find(["10fg", "fx", "gust"], "gust", avoid=("eastward", "northward", "u gust", "v gust", "u-comp", "v-comp"))
+    gu, gv = find(["ugust"], "gust", "eastward"), find(["vgust"], "gust", "northward")
+    if gu in (None, gust) or gv in (None, gust) or gu == gv:
+        gu = gv = None
+    return {"T": find(["t2m", "2t"], "temperature", "2"),
+            "P": find(["tp", "rr_acc", "rr", "precip", "tot_prec"], "precipitation", avoid=("type", "probab", "rate"), unit_ok=amount),
+            "gust_u": gu, "gust_v": gv, "gust": gust,
+            "u": find(["u10m", "u10", "10u"], "10", "eastward"), "v": find(["v10m", "v10", "10v"], "10", "northward"),
             "C": find(["tcc", "clct", "cc"], "total", "cloud"), "R": find(["grad", "glob", "ssrd"], "global", "radiation")}
 
 
@@ -202,6 +211,9 @@ def claef() -> dict:
             pm = geosphere_params(meta)
             units = {p["name"]: p.get("unit", "") for p in meta.get("parameters", [])}
             print(f"C-LAEF {res}: " + ", ".join(f"{k}={v} [{units.get(v, '')}]" for k, v in pm.items() if v))
+            print(f"C-LAEF {res} offers: " + "; ".join(f"{p['name']} ({p.get('long_name', '')}, {p.get('unit', '')})" for p in meta.get("parameters", []))[:3000])
+            if not pm.get("P"):
+                print("C-LAEF: no precipitation amount among the parameters, rain left out")
             want = [v for v in pm.values() if v]
             q = "&".join([f"parameters={p}" for p in dict.fromkeys(want)] + [f"lat_lon={point(c)[2]},{point(c)[3]}" for c in CITIES])
             js = get(f"{GEOSPHERE}/{res}?{q}&output_format=geojson").json()

@@ -15,6 +15,7 @@ model, 0.25°), through the ecmwf-opendata package.
 """
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -29,6 +30,27 @@ from ogd import r1
 BOX = (-20.0, 40.0, 33.0, 68.0)  # lon0, lon1, lat0, lat1
 MAP_STEPS = list(range(0, 145, 6))
 PT_STEPS = list(range(0, 241, 6))
+ASPECT = (BOX[3] - BOX[2]) / np.cos(np.deg2rad(50)) / (BOX[1] - BOX[0])  # height / width of the map
+# colour scales, shared with the page legend
+SCALES = {
+    "mslp_jet": {"levels": [30, 40, 50, 60, 70, 80, 100, 130], "colors": ["#d7e9f5", "#a9d0eb", "#74afd9", "#4a86c2", "#7b62b0", "#b0479b", "#d6286c"], "unit": "m/s, vent à 250 hPa"},
+    "z500_t850": {"levels": list(range(-30, 31, 3)), "cmap": "RdBu_r", "unit": "°C à 850 hPa"},
+    "precip": {"levels": [0.2, 1, 2, 5, 10, 20, 40, 80], "colors": ["#cfe8d8", "#8fd0a8", "#4cae79", "#1f8a5b", "#f2c94c", "#e8862a", "#c0392b"], "unit": "mm en 6 h"},
+    "t2m": {"levels": list(range(-24, 37, 3)), "cmap": "RdBu_r", "unit": "°C à 2 m"},
+}
+
+
+def scale_colors(prod: str) -> list[str]:
+    sc = SCALES[prod]
+    if "colors" in sc:
+        return sc["colors"]
+    import matplotlib
+
+    cm = matplotlib.colormaps[sc["cmap"]]
+    n = len(sc["levels"]) - 1
+    return [matplotlib.colors.to_hex(cm(i / max(1, n - 1))) for i in range(n)]
+
+
 PRODUCTS = {
     "mslp_jet": "Pression au niveau de la mer et courant-jet à 250 hPa",
     "z500_t850": "Géopotentiel à 500 hPa et température à 850 hPa",
@@ -177,11 +199,13 @@ def _fig(lat, lon):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig = plt.figure(figsize=(8.4, 6.0), dpi=100)
+    # the figure has exactly the map's aspect, so the axes fill it and the page can turn a pixel into lat/lon
+    w = 8.4
+    fig = plt.figure(figsize=(w, round(w * ASPECT, 3)), dpi=100)
     ax = fig.add_axes([0, 0, 1, 1])
     ax.set_xlim(BOX[0], BOX[1])
     ax.set_ylim(BOX[2], BOX[3])
-    ax.set_aspect(1 / np.cos(np.deg2rad(50)))
+    ax.set_aspect("auto")
     ax.axis("off")
     return fig, ax, plt
 
@@ -203,13 +227,13 @@ def render(fields, lat, lon, step: int, product: str, path: Path) -> bool:
             if u is None or msl is None:
                 return False
             ws = np.hypot(u, v)
-            ax.contourf(X, Y, ws, levels=[30, 40, 50, 60, 70, 80, 100, 130], colors=["#d7e9f5", "#a9d0eb", "#74afd9", "#4a86c2", "#7b62b0", "#b0479b", "#d6286c"], zorder=1)
+            ax.contourf(X, Y, ws, levels=SCALES["mslp_jet"]["levels"], colors=scale_colors("mslp_jet"), zorder=1)
         elif product == "z500_t850":
             t = g("t", 850)
             if t is None:
                 return False
             t = t - 273.15 if np.nanmean(t) > 100 else t
-            ax.contourf(X, Y, t, levels=np.arange(-30, 31, 3), cmap="RdBu_r", extend="both", zorder=1)
+            ax.contourf(X, Y, t, levels=SCALES["z500_t850"]["levels"], colors=scale_colors("z500_t850"), extend="both", zorder=1)
             z = g("gh", 500)
             if z is not None:
                 cs = ax.contour(X, Y, z / 10, levels=np.arange(480, 600, 6), colors="#111", linewidths=0.9, zorder=3)
@@ -220,13 +244,13 @@ def render(fields, lat, lon, step: int, product: str, path: Path) -> bool:
             if a is None or step == 0:
                 return False
             pr = (a - (b if b is not None else 0)) * 1000
-            ax.contourf(X, Y, pr, levels=[0.2, 1, 2, 5, 10, 20, 40, 80], colors=["#cfe8d8", "#8fd0a8", "#4cae79", "#1f8a5b", "#f2c94c", "#e8862a", "#c0392b"], extend="max", zorder=1)
+            ax.contourf(X, Y, pr, levels=SCALES["precip"]["levels"], colors=scale_colors("precip"), extend="max", zorder=1)
         elif product == "t2m":
             t = g("2t")
             if t is None:
                 return False
             t = t - 273.15 if np.nanmean(t) > 100 else t
-            ax.contourf(X, Y, t, levels=np.arange(-24, 37, 3), cmap="RdBu_r", extend="both", zorder=1)
+            ax.contourf(X, Y, t, levels=SCALES["t2m"]["levels"], colors=scale_colors("t2m"), extend="both", zorder=1)
             ax.contour(X, Y, t, levels=[0], colors="#1f5fa8", linewidths=1.2, zorder=2)
             msl = None
         if msl is not None:
@@ -339,6 +363,37 @@ def inversion_series(fields, lat, lon, ref, steps, plat=46.81, plon=6.94) -> dic
     return {"t": t_out, "top": tops, "dT_850_925": dT}
 
 
+def hover_values(fields, lat, lon, steps) -> dict:
+    """Values on a 1-degree grid at each map step, for the page's mouse-over readout (loaded on demand)."""
+    glat = np.arange(BOX[3], BOX[2] - 0.01, -1.0)
+    glon = np.arange(BOX[0], BOX[1] + 0.01, 1.0)
+    jj = [int(np.argmin(np.abs(lat - a))) for a in glat]
+    ii = [int(np.argmin(np.abs(lon - b))) for b in glon]
+    pick = lambda a: a[np.ix_(jj, ii)]
+    out = {"lat": glat.tolist(), "lon": glon.tolist(), "steps": [], "v": {}}
+    def put(name, step, arr, nd=1):
+        out["v"].setdefault(name, {})[str(step)] = [[None if not np.isfinite(x) else round(float(x), nd) for x in row] for row in arr]
+    for s in steps:
+        g = lambda k, lev=0: fields.get((k, lev, s))
+        ok = False
+        if g("msl") is not None:
+            m = g("msl"); put("msl", s, pick(m / 100 if np.nanmean(m) > 2000 else m), 0); ok = True
+        if g("2t") is not None:
+            put("t2m", s, pick(g("2t")) - 273.15); ok = True
+        if g("t", 850) is not None:
+            put("t850", s, pick(g("t", 850)) - 273.15)
+        if g("gh", 500) is not None:
+            put("z500", s, pick(g("gh", 500)) / 10, 0)
+        if g("u", 250) is not None and g("v", 250) is not None:
+            put("ws250", s, pick(np.hypot(g("u", 250), g("v", 250))) * 3.6, 0)
+        if g("tp") is not None and s >= 6:
+            b = fields.get(("tp", 0, s - 6))
+            put("tp6", s, np.clip(pick(g("tp") - (b if b is not None else 0)) * 1000, 0, None))
+        if ok:
+            out["steps"].append(s)
+    return out
+
+
 def dewpoint(t_c, rh):
     rh = np.clip(rh, 1, 100)
     a, b = 17.62, 243.12
@@ -440,44 +495,78 @@ def solar_maps(fields, lat, lon, ref, points: dict) -> dict:
     return {"days": days, "levels": levels, "colors": colors}
 
 
+SOIL_LAYERS = {1: "0–7 cm", 2: "7–28 cm", 3: "28–100 cm", 4: "100–289 cm"}
+
+
+def smooth_to_grid(lat, lon, field, glat, glon):
+    """Bilinear interpolation from the model's lat/lon grid to the Swiss 2 km grid (instead of nearest neighbour,
+    which showed every 10 km model cell as a block)."""
+    from scipy.interpolate import RegularGridInterpolator
+
+    la, lo, f = np.asarray(lat), np.asarray(lon), np.asarray(field, float)
+    if la[0] > la[-1]:
+        la, f = la[::-1], f[::-1]
+    it = RegularGridInterpolator((la, lo), f, method="linear", bounds_error=False, fill_value=np.nan)
+    return it(np.column_stack([np.ravel(glat), np.ravel(glon)])).reshape(np.shape(glat))
+
+
 def soil(tmp: str) -> dict:
-    """IFS top-layer volumetric soil moisture over Switzerland at +0 h and +120 h."""
+    """IFS volumetric soil moisture over Switzerland, every layer published, at +0 h and +120 h."""
     last = None
     for resol in ("0p1", "0p25"):
-        for req in ({"param": ["vsw"], "levtype": "sol", "levelist": [1]}, {"param": ["swvl1"]}):
+        for req in ({"param": ["vsw"], "levtype": "sol", "levelist": [1, 2, 3, 4]}, {"param": ["vsw"], "levtype": "sol", "levelist": [1]},
+                    {"param": ["swvl1", "swvl2", "swvl3", "swvl4"]}):
             path = os.path.join(tmp, f"soil_{resol}.grib2")
             try:
                 res = retrieve("ifs", path, resol=resol, step=[0, 120], **req)
-                f, lat, lon = read_fields(path, box=(5.0, 11.5, 45.2, 48.5))
+                f, lat, lon = read_fields(path, box=(4.5, 12.0, 44.8, 48.9))
             except Exception as e:
                 last = e
+                print(f"soil {resol} {req['param'][0]}: {type(e).__name__}: {str(e)[:150]}")
                 continue
-            keys = sorted(f, key=lambda k: k[2])
-            if len(keys) < 2:
+            # one entry per layer: (name, level) -> {step: field}
+            layers: dict[int, dict[int, np.ndarray]] = {}
+            for (name, lev, step), v in f.items():
+                k = int(name[-1]) if name.startswith("swvl") else (lev if lev in SOIL_LAYERS else None)
+                if k is None:  # unknown level numbering: order the levels found
+                    k = sorted({l for (_, l, _) in f}).index(lev) + 1
+                layers.setdefault(k, {})[step] = v
+            layers = {k: v for k, v in layers.items() if len(v) >= 2}
+            if not layers:
                 continue
             EE, NN, glat, glon = target_grid(2000)
-            LA, LO = np.meshgrid(lat, lon, indexing="ij")
             ext = (WIN[0], WIN[1], WIN[2], WIN[3])
             levels = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
             colors = ["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"]
-            now, later = f[keys[0]], f[keys[-1]]
-            gn = regrid_nearest(LA.ravel(), LO.ravel(), now.ravel(), glat, glon, max_km=20)
-            gl = regrid_nearest(LA.ravel(), LO.ravel(), later.ravel(), glat, glon, max_km=20)
-            pts = {}
-            for code in CITIES:
-                _, _, plat, plon, _ = point(code)
-                j, i = nearest(lat, lon, plat, plon)
-                pts[code] = [r1(now[j, i], 3), r1(later[j, i], 3)]
-            return {"ref": res.datetime.isoformat() if hasattr(res, "datetime") else None, "resol": resol, "param": keys[0][0],
-                    "now_png": draw_map(gn, ext, levels=levels, colors=colors, label="m3/m3"),
-                    "d5_png": draw_map(gl - gn + 0.25, ext, levels=[0.15, 0.20, 0.23, 0.245, 0.255, 0.27, 0.30, 0.35], colors=["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"], label="Δ"),
-                    "levels": levels, "colors": colors, "points": pts}
+            dlev = [-0.08, -0.04, -0.02, -0.005, 0.005, 0.02, 0.04, 0.08]
+            dcol = ["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"]
+            out_layers = []
+            for k in sorted(layers):
+                st = sorted(layers[k])
+                now, later = layers[k][st[0]], layers[k][st[-1]]
+                gn = smooth_to_grid(lat, lon, now, glat, glon)
+                gl = smooth_to_grid(lat, lon, later, glat, glon)
+                pts = {}
+                for code in CITIES:
+                    _, _, plat, plon, _ = point(code)
+                    j, i = nearest(lat, lon, plat, plon)
+                    pts[code] = [r1(now[j, i], 3), r1(later[j, i], 3)]
+                out_layers.append({"layer": k, "depth": SOIL_LAYERS.get(k, f"couche {k}"),
+                                   "now_png": draw_map(gn, ext, levels=levels, colors=colors, label="m3/m3", mask_outside=True),
+                                   "d5_png": draw_map(np.clip(gl - gn, -0.0799, 0.0799), ext, levels=dlev, colors=dcol, label="Δ", mask_outside=True),
+                                   "points": pts})
+            first = out_layers[0]
+            return {"ref": res.datetime.isoformat() if hasattr(res, "datetime") else None, "resol": resol, "param": req["param"][0],
+                    "levels": levels, "colors": colors, "dlevels": dlev, "dcolors": dcol, "layers": out_layers,
+                    # the first layer at the top level, for older pages
+                    "now_png": first["now_png"], "d5_png": first["d5_png"], "points": first["points"]}
     raise RuntimeError(f"no soil moisture field ({last})")
 
 
 # ---------------------------------------------------------------- run
 def run(site_dir: Path) -> dict:
-    out = {"products": PRODUCTS, "models": {}, "points": {}}
+    out = {"products": PRODUCTS, "models": {}, "points": {}, "box": list(BOX), "aspect": ASPECT,
+           "scales": {p: {"levels": SCALES[p]["levels"], "colors": scale_colors(p), "unit": SCALES[p]["unit"]} for p in SCALES}}
     with tempfile.TemporaryDirectory() as tmp:
         for key, (model, label) in MODELS.items():
             try:
@@ -491,6 +580,14 @@ def run(site_dir: Path) -> dict:
                 ok = [s for s in MAP_STEPS if render(f, lat, lon, s, prod, site_dir / "maps" / key / f"{prod}_{s:03d}.png")]
                 frames[prod] = ok
             out["models"][key] = {"name": label, "ref": ref.isoformat() if ref else None, "frames": frames, "missing": missing}
+            try:
+                hv = hover_values(f, lat, lon, MAP_STEPS)
+                (site_dir / "maps" / key).mkdir(parents=True, exist_ok=True)
+                (site_dir / "maps" / key / "values.json").write_text(json.dumps(hv, separators=(",", ":")))
+                out["models"][key]["values"] = f"maps/{key}/values.json"
+            except Exception as e:
+                print(f"ecmwf {key} hover values: {e}")
+            print(f"ecmwf {key}: {len(f)} fields, frames " + ", ".join(f"{p}={len(v)}" for p, v in frames.items()) + (f", missing {missing}" if missing else ""))
             out["points"][key] = point_series(f, lat, lon, ref, PT_STEPS)
             if key == "ifs":
                 for name, fn in (("inversion", lambda: inversion_series(f, lat, lon, ref, [s for s in MAP_STEPS if s <= 72])),

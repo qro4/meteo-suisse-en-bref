@@ -51,6 +51,43 @@ def extrapolate(frames: np.ndarray, n_steps: int) -> np.ndarray:
 
 
 N_STEPS = 72  # 72 x 5 min = 6 h
+BLEND_END_MIN = 240  # extrapolation weight falls to 0 at 4 h
+
+
+def blend_weight(lead_min: float) -> float:
+    """Weight of the radar extrapolation against ICON-CH1: 1 at 0 min, 0.65 at 1 h, 0.35 at 2 h, 0 from 4 h."""
+    return float(np.clip(1 - lead_min / BLEND_END_MIN, 0, 1) ** 1.5)
+
+
+def icon_rates(extent, shape, times):
+    """ICON-CH1 control-run precipitation rate (mm/h) on the radar grid at each time in `times` (UTC datetimes).
+    Hourly accumulations are turned into mean rates and interpolated in time between hour midpoints."""
+    import pandas as pd
+
+    from geo import lv95_to_wgs84, regrid_nearest
+    from icon_eps import fetch
+
+    hours = list(range(0, 13))
+    P, lat, lon, ref, steps = fetch("ogd-forecasting-icon-ch1", "TOT_PREC", hours, members="control")
+    acc = P[0]  # (step, cell)
+    rate = np.clip(np.diff(acc, axis=0), 0, None)  # mm per hour over (h-1, h]
+    ref_t = pd.Timestamp(ref.replace("Z", "")).tz_localize("UTC")
+    mids = np.array([(ref_t + pd.Timedelta(hours=h - 0.5)).value for h in steps[1:]], float)
+    # radar grid at 2 km, then repeated to 1 km
+    ny, nx = shape
+    e = extent[0] + (np.arange(0, nx, 2) + 1) * (extent[1] - extent[0]) / nx
+    n = extent[3] - (np.arange(0, ny, 2) + 1) * (extent[3] - extent[2]) / ny
+    EE, NN = np.meshgrid(e, n)
+    la, lo = lv95_to_wgs84(EE, NN)
+    g = regrid_nearest(lat, lon, rate, la, lo, max_km=3)  # (hour, y2, x2)
+    out = []
+    for t in times:
+        tv = pd.Timestamp(t).tz_convert("UTC").value if pd.Timestamp(t).tzinfo else pd.Timestamp(t).tz_localize("UTC").value
+        k = int(np.clip(np.searchsorted(mids, tv) - 1, 0, len(mids) - 2))
+        w = float(np.clip((tv - mids[k]) / (mids[k + 1] - mids[k]), 0, 1))
+        f = g[k] * (1 - w) + g[k + 1] * w
+        out.append(np.repeat(np.repeat(f, 2, axis=0), 2, axis=1)[:ny, :nx])
+    return np.stack(out), ref
 FRAME_STEPS = list(range(2, 24, 3)) + list(range(29, N_STEPS, 6))  # maps every 15 min to 2 h, then every 30 min to 6 h
 POINT_STEPS = list(range(2, N_STEPS, 3))  # point values every 15 min
 
@@ -78,6 +115,16 @@ def run(site_dir: Path) -> dict:
     R = np.stack(fields)
     t0 = rzc[-1][0]
     Rf = extrapolate(R, N_STEPS)
+    blend = None
+    try:  # blend with ICON-CH1: the extrapolation alone cannot make showers grow, start or die
+        times = [t0 + timedelta(minutes=5 * (m + 1)) for m in range(N_STEPS)]
+        N, ref = icon_rates(extent, R.shape[1:], times)
+        for m in range(N_STEPS):
+            w = blend_weight(5 * (m + 1))
+            Rf[m] = w * np.nan_to_num(Rf[m]) + (1 - w) * np.nan_to_num(N[m])
+        blend = {"model": "ICON-CH1-EPS (contrôle)", "ref": ref, "end_min": BLEND_END_MIN}
+    except Exception as e:
+        print(f"nowcast: no ICON-CH1 blend ({type(e).__name__}: {str(e)[:160]})")
     out_dir = site_dir / "nowcast"
     out_dir.mkdir(parents=True, exist_ok=True)
     frames = []
@@ -96,7 +143,8 @@ def run(site_dir: Path) -> dict:
         j, i = point_index(extent, R.shape[1:], la, lo)
         win = lambda a: float(np.nanmax(a[max(0, j - 2):j + 3, max(0, i - 2):i + 3]))  # 5 km box
         pts[code] = {"now": r1(win(R[-1])), "fc": [r1(win(Rf[m])) for m in POINT_STEPS]}
-    return {"t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in POINT_STEPS], "frames": frames, "points": pts, "levels": LEVELS, "colors": COLORS}
+    return {"t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in POINT_STEPS], "frames": frames, "points": pts, "levels": LEVELS, "colors": COLORS,
+            "blend": blend, "weights": [r1(blend_weight(5 * (m + 1)), 2) for m in POINT_STEPS] if blend else None}
 
 
 def _save(data_uri: str, path: Path) -> None:
