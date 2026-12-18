@@ -142,12 +142,14 @@ def local_forecast():
 
             daily.append({"d": day, "sym": sym, "txt": SYMBOLS.get(str(sym), ""), "tx": r1(T[sl].max()), "tn": r1(T[sl].min()), "txu": r1(T[sl].max()),
                           "tnu": r1(T[sl].min()), "rr": r1(r), "rru": r1(r), "rr10": r1(r * 0.3), "rr90": r1(r * 1.9 + 0.2 * d)})
-        pts.append({"a": ab, "t": [h.isoformat() for h in hrs], "T": [r1(v) for v in T], "T10": [r1(v - 1.28 * s) for v, s in zip(T, spread)],
+        from local_forecast import add_pv as _lf_pv
+
+        pts.append(_lf_pv({"a": ab, "t": [h.isoformat() for h in hrs], "T": [r1(v) for v in T], "T10": [r1(v - 1.28 * s) for v, s in zip(T, spread)],
                     "T90": [r1(v + 1.28 * s) for v, s in zip(T, spread)], "rr": [r1(v) for v in rr], "rr10": [r1(v * 0.2) for v in rr],
                     "rr90": [r1(v * 2.2 + (0.1 if f > 100 and f % 7 == 0 else 0)) for v, f in zip(rr, fh)], "gust": [r1(v, 0) for v in gust],
-                    "gust90": [r1(v * 1.3, 0) for v in gust], "wind": [r1(v * 0.45, 0) for v in gust], "wdir": [r1(220, 0)] * len(fh),
+                    "gust90": [r1(v * 1.3, 0) for v in gust], "wind": [r1(v * 0.45, 0) for v in gust], "wdir": [r1(50 if f_ < front - 6 else 230 if f_ < front + 40 else 300, 0) for f_ in fh],
                     "sun": [r1(v, 0) for v in sun], "zero": [r1(v, 0) for v in zero], "low": [r1(95 if (fh_ < front and z < 1000 and not south) else 40, 0) for fh_ in fh],
-                    "pop3": [r1(min(100, v * 120), 0) for v in rr], "daily": daily})
+                    "pop3": [r1(min(100, v * 120), 0) for v in rr], "daily": daily}))
     return {"run": t0.isoformat(), "points": pts}
 
 

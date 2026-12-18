@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 
 from geo import PLACES, STATIONS
@@ -97,7 +98,7 @@ def run(cache: Path) -> dict:
     for (ptype, pid), ab in idmap.items():
         h = hourly[(hourly["point_type_id"] == ptype) & (hourly["point_id"] == pid)].set_index("t").sort_index()
         d = daily[(daily["point_type_id"] == ptype) & (daily["point_id"] == pid)].set_index("t").sort_index()
-        points.append({"a": ab, **pack_hourly(h), "daily": pack_daily(d)})
+        points.append(add_pv({"a": ab, **pack_hourly(h), "daily": pack_daily(d)}))
     run_time = datetime.strptime(run_id, "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
     archive(cache, run_time, points)
     return {"run": run_time.isoformat(), "points": points}
@@ -108,6 +109,23 @@ def _merge(frames):
     for f in frames:
         out = f if out is None else out.merge(f, on=["point_type_id", "point_id", "t"], how="outer")
     return out if out is not None else pd.DataFrame(columns=["point_type_id", "point_id", "t"])
+
+
+def add_pv(p: dict) -> dict:
+    """Potential PV output from the forecast sunshine duration (sunshine minutes are counted over the hour
+    ending at the time stamp)."""
+    try:
+        import solar
+        from geo import point
+
+        if not p.get("sun") or all(v is None for v in p["sun"]):
+            return p
+        _, _, la, lo, _ = point(p["a"])
+        t = pd.to_datetime(p["t"], utc=True) - pd.Timedelta(minutes=30)
+        p["pv"] = solar.series(t, solar.ghi_from_sunshine(t, p["sun"], la, lo), [np.nan if v is None else v for v in p["T"]], la, lo)
+    except Exception as e:
+        print(f"local forecast PV {p.get('a')}: {e}")
+    return p
 
 
 def pack_hourly(h: pd.DataFrame) -> dict:

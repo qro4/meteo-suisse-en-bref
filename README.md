@@ -35,6 +35,12 @@ Ce n'est pas un produit officiel de MétéoSuisse. Source des données : Météo
 
 Non inclus : Google WeatherNext 3 (accès sur demande avec un compte Google Cloud) et Google MetNet (pas de données ouvertes). Le nowcasting INCA de MétéoSuisse n'est disponible que sur demande.
 
+## Langues et textes
+
+La page existe en français, allemand, italien et anglais (boutons en haut à droite, choix mémorisé dans le navigateur). Le texte français sert de clé : `site/i18n_src.py` contient les traductions et produit `site/i18n.json`, que `site/build_site.py` insère dans la page. Après avoir changé un texte de la page : `python site/i18n_tool.py check` liste ce qui manque, puis `python site/i18n_src.py`. Un test vérifie que tout est traduit.
+
+Le résumé « Suisse romande » en tête de page est écrit automatiquement par la page à partir des prévisions locales de MétéoSuisse (Genève, Neuchâtel, Fribourg, Payerne, Sion, Crans-Montana, Leukerbad), du sommet du stratus de l'IFS et de l'indice de brouillard.
+
 ## Fonctionnement
 
 ```

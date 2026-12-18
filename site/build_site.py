@@ -20,10 +20,12 @@ def build(data_dir: Path, out_dir: Path) -> Path:
     geo = {"borders": GEO["borders"], "lakes": GEO["lakes"], "stations": [list(s) for s in STATIONS], "places": [list(s[:5]) for s in PLACES], "cities": CITIES, "win": list(WIN),
            "precip_levels": PRECIP_LEVELS, "precip_colors": PRECIP_COLORS, "prob_levels": PROB_LEVELS, "prob_colors": PROB_COLORS}
     html = (ROOT / "site" / "template.html").read_text()
-    for tag in ("/*__DATA__*/null", "/*__GEO__*/null"):
+    i18n_path = ROOT / "site" / "i18n.json"
+    i18n = json.loads(i18n_path.read_text()) if i18n_path.exists() else {}
+    for tag in ("/*__DATA__*/null", "/*__GEO__*/null", "/*__I18N__*/null"):
         if tag not in html:
             raise SystemExit(f"placeholder {tag} missing")
-    html = html.replace("/*__DATA__*/null", safe(brief)).replace("/*__GEO__*/null", safe(geo))
+    html = html.replace("/*__DATA__*/null", safe(brief)).replace("/*__GEO__*/null", safe(geo)).replace("/*__I18N__*/null", safe(i18n))
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "index.html"
     out.write_text(html)

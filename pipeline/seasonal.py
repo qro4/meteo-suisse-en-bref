@@ -69,53 +69,56 @@ def summarise(per_region: dict[str, dict[str, list]], months: list[str], source:
 
 
 # ---------------------------------------------------------------- 1. ECMWF open data
+def _client():
+    """ecmwf-opendata 0.3.x maps stream mmsa to mmsf for the file names, then looks up the URL pattern under
+    "mmsf" and falls back to the hourly pattern, which needs a step ("KeyError: 'step'"). Register the monthly
+    pattern under that name too."""
+    import ecmwf.opendata.client as C
+
+    C.PATTERNS.setdefault("mmsf", C.MONTHLY_PATTERN)
+    return C.Client
+
+
 def from_ecmwf(tmp: str) -> dict:
-    from ecmwf.opendata import Client
-
-    import earthkit.data as ekd
-
-    tries = [dict(type="fcmean"), dict(type="em")]
+    Client = _client()
     last = None
     for d0 in init_dates():
-        for t in tries:
-            path = os.path.join(tmp, f"seas_{d0:%Y%m}_{t['type']}.grib2")
-            try:
-                Client(source="ecmwf", model="ifs").retrieve(stream="mmsa", date=d0.strftime("%Y%m%d"), time=0, fcmonth=list(range(1, MONTHS + 1)),
-                                                              param=["2t", "tp"], target=path, **t)
-                fl = ekd.from_source("file", path)
-                if len(fl) == 0:
-                    raise RuntimeError("empty file")
-                return _read_mmsa(fl, d0)
-            except Exception as e:
-                last = f"{d0:%Y-%m} {t['type']}: {type(e).__name__}: {str(e)[:160]}"
-                print(f"seasonal ecmwf {last}")
+        for resol in ("0p25", "1p0"):
+            for typ in ("fcmean", "em"):
+                path = os.path.join(tmp, f"seas_{d0:%Y%m}_{resol}_{typ}.grib2")
+                try:
+                    Client(source="ecmwf", model="ifs", resol=resol).retrieve(stream="mmsa", date=d0.strftime("%Y%m%d"), time=0, type=typ,
+                                                                             fcmonth=list(range(1, MONTHS + 1)), param=["2t", "tp"], target=path)
+                    return _read_mmsa(path, d0)
+                except Exception as e:
+                    last = f"{d0:%Y-%m} {resol} {typ}: {type(e).__name__}: {str(e)[:160]}"
+                    print(f"seasonal ecmwf {last}")
     raise RuntimeError(f"SEAS5 open data not found ({last})")
 
 
-def _read_mmsa(fl, d0: date) -> dict:
-    cache = {}
+def _read_mmsa(path: str, d0: date) -> dict:
+    from ecmwf_maps import grib_messages
+
+    idx = None
     vals: dict[tuple[str, int], dict[int, np.ndarray]] = {}
-    for f in fl:
-        md = f.metadata
-        sn = md("shortName")
+    for md, la, lo, v in grib_messages(path):
+        sn = md["shortName"]
         k = "T" if sn in ("2t", "2ta", "t2m") else "P" if sn in ("tp", "tpara", "tprate", "tpa") else None
         if k is None:
             continue
-        fm = md("fcmonth", default=None) or (int(md("endStep", default=0)) + 48) // (24 * 30)
-        num = int(md("number", default=0) or 0)
-        if "ll" not in cache:
-            ll = f.to_latlon()
-            la, lo = np.asarray(ll["lat"]).ravel(), np.asarray(ll["lon"]).ravel()
+        fm = md["fcmonth"]
+        if fm is None:
+            fm = round(int(md["endStep"] or 0) / (24 * 30.4)) or 1
+        num = int(md["number"] or 0)
+        if idx is None:
             lo = np.where(lo > 180, lo - 360, lo)
-            cache["ll"] = (la, lo)
-            cache["idx"] = {name: [int(np.argmin((la - a) ** 2 + ((lo - b) * np.cos(np.radians(a))) ** 2)) for a, b in pts] for name, pts in REGIONS.items()}
-        v = np.asarray(f.to_numpy()).ravel()
-        vals.setdefault((k, int(fm)), {})[num] = v
+            idx = {name: [(int(np.argmin(np.abs(la - a))), int(np.argmin(np.abs(lo - b)))) for a, b in pts] for name, pts in REGIONS.items()}
+        vals.setdefault((k, int(fm)), {})[num] = np.array([[v[j, i] for j, i in pp] for pp in idx.values()], dtype=object)
     if not vals:
         raise RuntimeError("no 2t/tp fields in the seasonal file")
     months = [_month(d0, m) for m in range(1, MONTHS + 1)]
     per = {}
-    for name, idx in cache["idx"].items():
+    for r, name in enumerate(idx):
         row = {}
         for k in ("T", "P"):
             fms = sorted(m for (kk, m) in vals if kk == k)
@@ -126,9 +129,11 @@ def _read_mmsa(fl, d0: date) -> dict:
             for a, num in enumerate(members):
                 for m in fms:
                     if 1 <= m <= MONTHS and num in vals[(k, m)]:
-                        x = float(np.nanmean(vals[(k, m)][num][idx]))
+                        x = float(np.nanmean(np.asarray(vals[(k, m)][num][r], float)))
                         if k == "P":  # m/s -> mm per month
                             x = x * 1000 * 86400 * days_in(months[m - 1])
+                        elif x > 100:  # absolute temperature instead of an anomaly: not usable here
+                            raise RuntimeError("2t is not an anomaly field")
                         arr[a, m - 1] = x
             row[k] = arr if len(members) > 1 else arr[0]
         per[name] = row

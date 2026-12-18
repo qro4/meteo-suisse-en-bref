@@ -29,11 +29,30 @@ def pick(d: dict, *names):
     return None
 
 
-def deaccumulate(a: np.ndarray) -> np.ndarray:
-    """Hourly amounts from a series accumulated since the start; leaves an already hourly series alone."""
+def is_accumulated(a) -> bool:
+    """A series accumulated since the start only grows, apart from rounding. An hourly series drops back after
+    each shower. Rounding once made an accumulated C-LAEF series look hourly, and adding up the accumulations
+    gave 449 mm in a day at Geneva."""
+    f = np.asarray(a, float)
+    f = f[np.isfinite(f)]
+    if len(f) < 3 or np.nanmax(f) <= 0:
+        return False
+    d = np.diff(f)
+    tol = max(0.2, 0.05 * float(np.nanmax(f)))
+    return bool(np.all(d >= -tol) and f[-1] >= 0.8 * np.nanmax(f))
+
+
+def deaccumulate(a, accumulated: bool | None = None) -> np.ndarray:
+    """Hourly amounts from a series accumulated since the start; leaves an already hourly series alone.
+    accumulated=None decides from the values."""
     a = np.asarray(a, float)
-    if len(a) > 2 and np.all(np.diff(a[np.isfinite(a)]) >= -1e-6) and np.nanmax(a) > 0:
-        return np.clip(np.diff(a, prepend=a[0] if a[0] == 0 else 0.0), 0, None)
+    if accumulated is None:
+        accumulated = is_accumulated(a)
+    if accumulated:
+        b = np.fmax.accumulate(np.where(np.isfinite(a), a, -np.inf))  # rounding dips do not count as rain
+        b = np.where(np.isfinite(b), b, 0.0)
+        out = np.diff(b, prepend=b[0] if b[0] < 0.05 else 0.0)
+        return np.where(np.isfinite(a), np.clip(out, 0, None), np.nan)
     return np.clip(a, 0, None)
 
 
@@ -41,8 +60,10 @@ def radiation_wm2(a, dt_s: float = 3600) -> np.ndarray:
     """W/m2 from either a flux (left alone) or an energy accumulated since the start in J/m2."""
     a = np.asarray(a, float)
     f = a[np.isfinite(a)]
-    if len(f) > 2 and np.nanmax(f) > 5000 and np.all(np.diff(f) >= -1e-3):
-        return np.clip(np.diff(a, prepend=a[0] if a[0] < 5000 else a[0]) / dt_s, 0, None)
+    if len(f) > 2 and np.nanmax(f) > 5000 and np.all(np.diff(f) >= -0.01 * np.nanmax(f)):
+        b = np.fmax.accumulate(np.where(np.isfinite(a), a, -np.inf))
+        b = np.where(np.isfinite(b), b, 0.0)
+        return np.clip(np.diff(b, prepend=b[0] if b[0] < 5000 else b[0]) / dt_s, 0, None)
     return np.clip(a, 0, None)
 
 
@@ -64,6 +85,8 @@ def add_pv(q: dict, code: str) -> dict:
     t = pd.to_datetime(q["t"], utc=True) - pd.Timedelta(minutes=30)  # hourly means, stamped at the end of the hour
     T = np.array([np.nan if v is None else v for v in q["T"]], float) if q.get("T") else None
     R = np.array([np.nan if v is None else v for v in q["R"]], float)
+    n = min(len(t), len(R), len(T) if T is not None else len(R))
+    t, R, T = t[:n], R[:n], (T[:n] if T is not None else None)
     q["pv"] = solar.series(t, R, T, la, lo)
     return q
 
@@ -74,7 +97,7 @@ def arome() -> dict:
     ds = Arome0025.get_latest_forecast(paquet="SP1", num_workers=4)
     print(f"AROME fields: {sorted(ds)}")
     T = pick(ds, "t2m", "2t", "t")
-    P = pick(ds, "tp", "tirf", "tprate", "rprate")
+    P = pick(ds, "TOT_PREC", "tp", "tirf", "tprate", "rprate")
     G = pick(ds, "efg10", "fg10", "i10fg", "gust", "10fg")
     if G is None and "ugust" in ds and "vgust" in ds:
         G = np.hypot(ds["ugust"], ds["vgust"])
@@ -83,6 +106,7 @@ def arome() -> dict:
     U, V, WS, WD = pick(ds, "u10", "10u"), pick(ds, "v10", "10v"), pick(ds, "si10", "ws10"), pick(ds, "wdir10")
     if T is None:
         raise RuntimeError(f"no 2 m temperature among {sorted(ds)}")
+    print(f"AROME uses T={T.name} P={getattr(P, 'name', None)} gust={getattr(G, 'name', None)} clouds={getattr(CL, 'name', None)} radiation={getattr(RAD, 'name', None)}")
     latn = "latitude" if "latitude" in T.dims or "latitude" in T.coords else "lat"
     lonn = "longitude" if "longitude" in T.dims or "longitude" in T.coords else "lon"
     out = {}
@@ -92,26 +116,32 @@ def arome() -> dict:
         t = s(T)
         tv = t.values - 273.15 if float(np.nanmean(t.values)) > 100 else t.values
         times = pd.to_datetime(t["time"].values if "time" in t.coords else t["valid_time"].values, utc=True)
-        p = s(P)
-        g = s(G)
+        # each variable on the time axis of the temperature: radiation, for one, has no value at +0 h
+        def on_t(da):
+            if da is None:
+                return None
+            tt = pd.to_datetime(da["time"].values if "time" in da.coords and da["time"].size > 1 else da["valid_time"].values, utc=True)
+            return pd.Series(np.asarray(da.values, float).ravel(), index=tt).groupby(level=0).last().reindex(times).values
+
+        p, g = on_t(s(P)), on_t(s(G))
         q = {"t": [x.isoformat() for x in times], "T": [r1(v) for v in tv],
-             "P": [r1(v) for v in deaccumulate(p.values)] if p is not None else [],
-             "gust": [r1(v * 3.6, 0) for v in g.values] if g is not None else []}
-        u, v, ws, wd = s(U), s(V), s(WS), s(WD)
+             "P": [r1(v) for v in deaccumulate(p, accumulated=True)] if p is not None else [],
+             "gust": [r1(v * 3.6, 0) for v in g] if g is not None else []}
+        u, v, ws, wd = on_t(s(U)), on_t(s(V)), on_t(s(WS)), on_t(s(WD))
         if ws is not None:
-            q["wind"] = [r1(x * 3.6, 0) for x in ws.values]
+            q["wind"] = [r1(x * 3.6, 0) for x in ws]
         elif u is not None and v is not None:
-            q["wind"] = [r1(x * 3.6, 0) for x in np.hypot(u.values, v.values)]
+            q["wind"] = [r1(x * 3.6, 0) for x in np.hypot(u, v)]
         if wd is not None:
-            q["wdir"] = [r1(x, 0) for x in wd.values]
+            q["wdir"] = [r1(x, 0) for x in wd]
         elif u is not None and v is not None:
-            q["wdir"] = [r1(x, 0) for x in wind_dir(u.values, v.values)]
-        c = s(CL)
+            q["wdir"] = [r1(x, 0) for x in wind_dir(u, v)]
+        c = on_t(s(CL))
         if c is not None:
-            q["C"] = cloud_pct(c.values)
-        rd = s(RAD)
+            q["C"] = cloud_pct(c)
+        rd = on_t(s(RAD))
         if rd is not None:
-            q["R"] = [r1(x, 0) for x in radiation_wm2(rd.values)]
+            q["R"] = [r1(x, 0) for x in radiation_wm2(rd)]
         out[code] = add_pv(q, code)
     ref = T.attrs.get("GRIB_dataDate") or str(times[0])
     return {"name": "AROME France (Météo-France)", "ref": str(ref), "points": out}
@@ -150,7 +180,7 @@ def parse_geosphere(js: dict, pm: dict, codes: list[str]) -> dict:
         else:
             G = g("gust") * 3.6 if g("gust") is not None else None
         q = {"t": [x.isoformat() for x in ts], "T": [r1(v) for v in T] if T is not None else [],
-             "P": [r1(v) for v in deaccumulate(P)] if P is not None else [],
+             "P": [r1(v) for v in deaccumulate(P, accumulated=True if "acc" in (pm.get("P") or "") else None)] if P is not None else [],
              "gust": [r1(v, 0) for v in G] if G is not None else []}
         u, v = g("u"), g("v")
         if u is not None and v is not None:
@@ -170,6 +200,8 @@ def claef() -> dict:
         try:
             meta = get(f"{GEOSPHERE}/{res}/metadata").json()
             pm = geosphere_params(meta)
+            units = {p["name"]: p.get("unit", "") for p in meta.get("parameters", [])}
+            print(f"C-LAEF {res}: " + ", ".join(f"{k}={v} [{units.get(v, '')}]" for k, v in pm.items() if v))
             want = [v for v in pm.values() if v]
             q = "&".join([f"parameters={p}" for p in dict.fromkeys(want)] + [f"lat_lon={point(c)[2]},{point(c)[3]}" for c in CITIES])
             js = get(f"{GEOSPHERE}/{res}?{q}&output_format=geojson").json()

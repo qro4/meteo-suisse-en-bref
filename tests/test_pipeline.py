@@ -337,3 +337,87 @@ def test_radiation_and_cloud_helpers():
 
 def test_nowcast_six_hours():
     assert nowcast.N_STEPS * 5 == 360 and nowcast.FRAME_STEPS[-1] == 71 and len(nowcast.POINT_STEPS) == 24
+
+
+# ---------------------------------------------------------------- round 4
+def _write_global_grib(path):
+    import eccodes
+
+    LA, LO = np.meshgrid(np.linspace(90, -90, 181), np.arange(360), indexing="ij")
+    with open(path, "wb") as fo:
+        for sn, lev, step in (("2t", None, 6), ("t", 850, 6), ("tp", None, 12)):
+            h = eccodes.codes_grib_new_from_samples("regular_ll_pl_grib2" if lev else "regular_ll_sfc_grib2")
+            for k, v in dict(Ni=360, Nj=181, latitudeOfFirstGridPointInDegrees=90, latitudeOfLastGridPointInDegrees=-90,
+                             longitudeOfFirstGridPointInDegrees=0, longitudeOfLastGridPointInDegrees=359,
+                             iDirectionIncrementInDegrees=1, jDirectionIncrementInDegrees=1).items():
+                eccodes.codes_set(h, k, v)
+            if lev:
+                eccodes.codes_set(h, "level", lev)
+            eccodes.codes_set(h, "shortName", sn)
+            if sn == "tp":
+                eccodes.codes_set(h, "stepType", "accum")
+                eccodes.codes_set(h, "startStep", 0)
+                eccodes.codes_set(h, "endStep", step)
+            else:
+                eccodes.codes_set(h, "step", step)
+            eccodes.codes_set_values(h, (LA * 100 + np.where(LO > 180, LO - 360, LO)).ravel())
+            eccodes.codes_write(h, fo)
+            eccodes.codes_release(h)
+
+
+def test_ecmwf_grib_reader_without_earthkit(tmp_path):
+    # written in a clean process (the COSMO definitions another test may have set do not apply to writing ECMWF
+    # samples), read here, where they may be set, as in the real run where ICON comes before ECMWF
+    import subprocess
+    import sys
+
+    p = tmp_path / "g.grib2"
+    env = {k: v for k, v in os.environ.items() if k != "ECCODES_DEFINITION_PATH"}
+    code = f"import sys; sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); import test_pipeline as t; t._write_global_grib({str(p)!r})"
+    subprocess.run([sys.executable, "-c", code], check=True, env=env, cwd=str(Path(__file__).resolve().parent.parent))
+    f, lat, lon = ecmwf.read_fields(str(p))
+    assert sorted(f) == [("2t", 0, 6), ("t", 850, 6), ("tp", 0, 12)]
+    assert lat[0] == 68 and lat[-1] == 33 and lon[0] == -20 and lon[-1] == 40
+    j, i = list(lat).index(47), list(lon).index(-5)
+    assert f[("2t", 0, 6)][j, i] == 47 * 100 - 5
+
+
+def test_accumulated_rain_with_rounding_dips():
+    acc = np.array([0, 0, 0.5, 2.0, 1.9999, 3.5, 10, 9.98, 10, 20.0])
+    out = regional_models.deaccumulate(acc)
+    assert abs(np.nansum(out) - 20.0) < 1e-9 and out.max() == 10
+    assert list(regional_models.deaccumulate([0, 1.2, 0, 0, 3.0, 0.4])) == [0, 1.2, 0, 0, 3.0, 0.4]
+
+
+def test_seasonal_url_uses_monthly_pattern():
+    Client = seasonal._client()
+    u = Client(source="ecmwf", model="ifs", resol="1p0")._get_urls(dict(stream="mmsa", date="20261201", time=0, fcmonth=[2], param=["2t"], type="em"), use_index=False)
+    assert u.urls == ["https://data.ecmwf.int/forecasts/20261201/00z/ifs/1p0/mmsf/20261201000000-2m-mmsf-ep.grib2"]
+
+
+def test_pv_from_sunshine_minutes():
+    t = pd.date_range("2026-06-21 00:30", periods=24, freq="1h", tz="UTC")
+    full = solar.ghi_from_sunshine(t, [60] * 24, 46.8, 7.0)
+    fog = solar.ghi_from_sunshine(t, [0] * 24, 46.8, 7.0)
+    assert np.allclose(full, solar.clear_sky(t, 46.8, 7.0)) and np.allclose(fog, 0.25 * full)
+
+
+def test_every_page_string_is_translated():
+    import importlib.util
+    import json as _json
+
+    site = Path(__file__).resolve().parent.parent / "site"
+    spec = importlib.util.spec_from_file_location("i18n_tool", site / "i18n_tool.py")
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    tr = _json.loads((site / "i18n.json").read_text())
+    same = {"FR", "DE", "IT", "EN", "Nowcasting", "Radar", "Webcams", "VQHA80.csv", "(ODIM HDF5, LV95).", "opendatadocs.meteoswiss.ch",
+            "Jungfraujoch, Top of Europe", "Crans-Montana, 2247 m", "{}"}
+    missing = [k for k in tool.keys() if k not in same and not k.startswith("ch.meteoschweiz.") and any(k not in tr[l] for l in ("en", "de", "it"))]
+    assert not missing, missing[:10]
+    # placeholders: a translation uses exactly the values of its key
+    for lang, d in tr.items():
+        for k, v in d.items():
+            n = k.count("{}")
+            used = sorted({int(x) for x in __import__("re").findall(r"\{(\d+)\}", v)})
+            assert used == list(range(n)), (lang, k, v)

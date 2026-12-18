@@ -52,26 +52,92 @@ def retrieve(model: str, target: str, resol: str = "0p25", **req):
     return c.retrieve(type="fc", target=target, **req)
 
 
-def read_fields(path: str, box=BOX):
-    """{(shortName, level, step): 2D array} cropped to box, plus lat/lon 1D axes (lat descending)."""
-    import earthkit.data as ekd
+class standard_definitions:
+    """ICON-CH needs the COSMO definitions in front of the standard ones (icon_eps.set_cosmo_definitions), and
+    with them ecCodes renames ECMWF fields ("t" becomes "T"). ECMWF files are read with the standard set."""
 
-    fl = ekd.from_source("file", path)
+    def __enter__(self):
+        import eccodes
+
+        self.saved = os.environ.get("ECCODES_DEFINITION_PATH")
+        cur = str(eccodes.codes_definition_path())
+        std = ":".join(p for p in cur.split(":") if "cosmo" not in p.lower()) or cur
+        if std != cur:
+            eccodes.codes_set_definitions_path(std)
+            os.environ["ECCODES_DEFINITION_PATH"] = std
+        self.cur, self.std = cur, std
+        return self
+
+    def __exit__(self, *exc):
+        import eccodes
+
+        if self.std != self.cur:
+            eccodes.codes_set_definitions_path(self.cur)
+            if self.saved is None:
+                os.environ.pop("ECCODES_DEFINITION_PATH", None)
+            else:
+                os.environ["ECCODES_DEFINITION_PATH"] = self.saved
+        return False
+
+
+def grib_messages(path: str):
+    with standard_definitions():
+        yield from _grib_messages(path)
+
+
+def _grib_messages(path: str):
+    """Yield (metadata dict, lat axis, lon axis, 2D values) for each message of a regular lat-lon GRIB file.
+    Read with ecCodes directly: earthkit-data changed its reading interface between versions
+    ("'GribData' object is not iterable" with 1.2.5), ecCodes has not."""
+    import eccodes
+
+    keys = ("shortName", "level", "typeOfLevel", "step", "endStep", "number", "fcmonth", "dataDate", "dataTime")
+    with open(path, "rb") as fh:
+        while True:
+            h = eccodes.codes_grib_new_from_file(fh)
+            if h is None:
+                break
+            try:
+                md = {}
+                for k in keys:
+                    try:
+                        md[k] = eccodes.codes_get(h, k) if eccodes.codes_is_defined(h, k) else None
+                    except Exception:
+                        md[k] = None
+                ni, nj = eccodes.codes_get(h, "Ni"), eccodes.codes_get(h, "Nj")
+                la1, la2 = eccodes.codes_get(h, "latitudeOfFirstGridPointInDegrees"), eccodes.codes_get(h, "latitudeOfLastGridPointInDegrees")
+                lo1, lo2 = eccodes.codes_get(h, "longitudeOfFirstGridPointInDegrees"), eccodes.codes_get(h, "longitudeOfLastGridPointInDegrees")
+                if lo2 < lo1:
+                    lo2 += 360
+                v = np.asarray(eccodes.codes_get_values(h), "float64")
+                miss = eccodes.codes_get(h, "missingValue") if eccodes.codes_is_defined(h, "missingValue") else None
+                if miss is not None and eccodes.codes_get(h, "bitmapPresent"):
+                    v[v == miss] = np.nan
+                yield md, np.linspace(la1, la2, nj), np.linspace(lo1, lo2, ni), v.reshape(nj, ni)
+            finally:
+                eccodes.codes_release(h)
+
+
+def read_fields(path: str, box=BOX):
+    """{(shortName, level, step): 2D array} cropped to box, plus lat/lon 1D axes (lat descending, lon ascending in -180..180)."""
     out, lat, lon, sel = {}, None, None, None
-    for f in fl:
-        if lat is None:
-            ll = f.to_latlon()
-            la, lo = np.asarray(ll["lat"]), np.asarray(ll["lon"])
-            la1, lo1 = (la[:, 0], lo[0, :]) if la.ndim == 2 else (np.unique(la)[::-1], np.unique(lo))
+    for md, la1, lo1, v in grib_messages(path):
+        if sel is None or len(la1) != sel[2] or len(lo1) != sel[3]:
             lo1 = np.where(lo1 > 180, lo1 - 360, lo1)
             order = np.argsort(lo1)
-            jj = np.where((la1 >= box[2]) & (la1 <= box[3]))[0]
+            rows = np.argsort(-la1)
+            jj = rows[(la1[rows] >= box[2]) & (la1[rows] <= box[3])]
             ii = order[(lo1[order] >= box[0]) & (lo1[order] <= box[1])]
-            lat, lon, sel = la1[jj], lo1[ii], (jj, ii)
-        v = np.asarray(f.to_numpy()).reshape(len(la1), len(lo1))[np.ix_(sel[0], sel[1])]
-        md = f.metadata
-        step = md("endStep") if md("endStep", default=None) is not None else md("step")
-        out[(md("shortName"), int(md("level", default=0) or 0), int(step))] = v.astype("float32")
+            lat, lon, sel = la1[jj], lo1[ii], (jj, ii, len(la1), len(lo1))
+        step = md["endStep"] if md["endStep"] is not None else md["step"]
+        try:
+            step = int(step)
+        except (TypeError, ValueError):
+            step = int(str(step).split("-")[-1])
+        lev = int(md["level"] or 0) if md["typeOfLevel"] in ("isobaricInhPa", "soilLayer", "depthBelowLandLayer") else 0
+        out[(md["shortName"], lev, step)] = v[np.ix_(sel[0], sel[1])].astype("float32")
+    if not out:
+        raise RuntimeError(f"no GRIB message in {os.path.basename(path)}")
     return out, lat, lon
 
 

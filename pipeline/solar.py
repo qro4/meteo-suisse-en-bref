@@ -102,4 +102,15 @@ def series(times, ghi, temp, lat: float, lon: float) -> dict:
     kw = power(t, ghi, temp, lat, lon)
     kw_cs = power(t, clear_sky(t, lat, lon), temp, lat, lon)
     r = lambda a: [None if not np.isfinite(v) else round(float(v), 3) for v in a]
-    return {"t": [x.isoformat() for x in t], "kw": r(kw), "kw_cs": r(kw_cs), "day": daily_energy(t, kw), "day_cs": daily_energy(t, kw_cs)}
+    tt = np.full(len(t), np.nan) if temp is None else np.asarray(temp, float)
+    return {"t": [x.isoformat() for x in t], "kw": r(kw), "kw_cs": r(kw_cs), "day": daily_energy(t, kw), "day_cs": daily_energy(t, kw_cs),
+            "ghi": [None if not np.isfinite(v) else round(float(v)) for v in np.asarray(ghi, float)],
+            "temp": [None if not np.isfinite(v) else round(float(v), 1) for v in tt]}
+
+
+def ghi_from_sunshine(times, sun_min, lat: float, lon: float) -> np.ndarray:
+    """Global irradiance from sunshine minutes per hour (Angstrom-Prescott form): clear-sky x (0.25 + 0.75 s).
+    The MeteoSwiss local forecast blends models with observations and catches fog and stratus that some
+    models miss, so this is the reference curve for low cloud situations."""
+    s = np.clip(np.asarray([np.nan if v is None else v for v in sun_min], float) / 60, 0, 1)
+    return clear_sky(times, lat, lon) * (0.25 + 0.75 * s)
