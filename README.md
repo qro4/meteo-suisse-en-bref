@@ -24,9 +24,13 @@ Ce n'est pas un produit officiel de MétéoSuisse. Source des données : Météo
 | --- | --- | --- |
 | Choix de la prévision, comparaison des modèles | Prévision locale MétéoSuisse, ICON-CH2-EPS, IFS et AIFS Single (ECMWF), AROME France 0,025° (Météo-France), C-LAEF 1 km (GeoSphere Austria, famille ALADIN) | ouvert, sans clé (`ecmwf-opendata`, `meteofetch`, API Data Hub GeoSphere) |
 | Cartes Europe (pression et jet, 500 hPa et T850, précipitations, T 2 m) | IFS et AIFS, toutes les 6 h jusqu'à 144 h | fichiers PNG dans `_site/maps/` |
-| Nowcasting 0–2 h | images PRECIP de MétéoSuisse extrapolées par flux optique (OpenCV) | `pipeline/nowcast.py` |
-| Brouillard et stratus | ICON-CH2-EPS, part des membres avec ≥ 85 % de nuages bas (CLCL), par région ; sommet mesuré (radiosondage) et estimé (IFS, 1000–700 hPa) | `pipeline/fog.py`, `ecmwf.inversion_series` |
-| Humidité du sol | IFS, couche 0–7 cm (les stations de sol de MétéoSuisse ne sont pas encore ouvertes) | `ecmwf.soil` |
+| Nowcasting 0–6 h | images PRECIP de MétéoSuisse extrapolées par flux optique (OpenCV) | `pipeline/nowcast.py` |
+| Brouillard et stratus | ICON-CH2-EPS, part des membres avec ≥ 85 % de nuages bas (CLCL), par région ; sommet mesuré (radiosondage) et estimé (IFS, 1000–700 hPa) | `pipeline/fog.py`, `ecmwf_maps.inversion_series` |
+| Humidité du sol | IFS, couche 0–7 cm (les stations de sol de MétéoSuisse ne sont pas encore ouvertes) | `ecmwf_maps.soil` |
+| Profil vertical à Payerne | IFS, 12 niveaux de pression de +0 à +48 h, en attendant les radiosondages en données ouvertes (annoncés pour fin janvier 2027) | `ecmwf_maps.profile_payerne` |
+| Prévisions saisonnières | ECMWF SEAS5 (données ouvertes, flux `mmsa`), anomalies mensuelles de température et de précipitations par région sur six mois ; à défaut, la même source via l'API saisonnière d'Open-Meteo | `pipeline/seasonal.py` |
+| Potentiel solaire | installation de référence de 1 kWc (plein sud, 30°) : rayonnement d'IFS, AIFS, AROME et C-LAEF, modèle photovoltaïque simple ; production actuelle à partir du rayonnement global mesuré aux stations | `pipeline/solar.py` |
+| Climat | séries homogènes NBCN, écarts à la norme préindustrielle 1880–1940 | `observations.climate` |
 | Webcams | liens vers des sites publics (SWITCH, Jungfraubahnen, Roundshot, Windfinder, Valais/Wallis Promotion…) | liens seulement |
 
 Non inclus : Google WeatherNext 3 (accès sur demande avec un compte Google Cloud) et Google MetNet (pas de données ouvertes). Le nowcasting INCA de MétéoSuisse n'est disponible que sur demande.

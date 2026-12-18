@@ -5,13 +5,15 @@ Limited-area models at the forecast points, hourly:
       from the same public bucket as meteo.data.gouv.fr; the domain (37.5–55.4 N, 12 W–16 E) covers Switzerland.
   C-LAEF (GeoSphere Austria, ALADIN family, 1 km, ~60 h, extended Alpine region): Data Hub timeseries API.
 
-Both return {code: {t, T, P (mm per hour), gust (km/h)}}.
+Both return {code: {t, T, P (mm per hour), gust (km/h), wind (km/h), wdir (deg), C (total cloud cover %),
+R (global radiation W/m2), pv (potential photovoltaic output)}}; fields a model lacks are left empty.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
+import solar
 from geo import CITIES, point
 from ogd import get, r1
 
@@ -35,6 +37,37 @@ def deaccumulate(a: np.ndarray) -> np.ndarray:
     return np.clip(a, 0, None)
 
 
+def radiation_wm2(a, dt_s: float = 3600) -> np.ndarray:
+    """W/m2 from either a flux (left alone) or an energy accumulated since the start in J/m2."""
+    a = np.asarray(a, float)
+    f = a[np.isfinite(a)]
+    if len(f) > 2 and np.nanmax(f) > 5000 and np.all(np.diff(f) >= -1e-3):
+        return np.clip(np.diff(a, prepend=a[0] if a[0] < 5000 else a[0]) / dt_s, 0, None)
+    return np.clip(a, 0, None)
+
+
+def cloud_pct(a) -> list:
+    a = np.asarray(a, float)
+    if np.nanmax(a) <= 1.0001:
+        a = a * 100
+    return [r1(v, 0) for v in a]
+
+
+def wind_dir(u, v) -> np.ndarray:
+    return (np.degrees(np.arctan2(-np.asarray(u, float), -np.asarray(v, float))) + 360) % 360
+
+
+def add_pv(q: dict, code: str) -> dict:
+    if not q.get("R") or all(v is None for v in q["R"]):
+        return q
+    _, _, la, lo, _ = point(code)
+    t = pd.to_datetime(q["t"], utc=True) - pd.Timedelta(minutes=30)  # hourly means, stamped at the end of the hour
+    T = np.array([np.nan if v is None else v for v in q["T"]], float) if q.get("T") else None
+    R = np.array([np.nan if v is None else v for v in q["R"]], float)
+    q["pv"] = solar.series(t, R, T, la, lo)
+    return q
+
+
 def arome() -> dict:
     from meteofetch import Arome0025
 
@@ -45,6 +78,9 @@ def arome() -> dict:
     G = pick(ds, "efg10", "fg10", "i10fg", "gust", "10fg")
     if G is None and "ugust" in ds and "vgust" in ds:
         G = np.hypot(ds["ugust"], ds["vgust"])
+    CL = pick(ds, "CLCT", "tcc", "clct")
+    RAD = pick(ds, "DSWRF", "ssrd", "SSRD", "dswrf")
+    U, V, WS, WD = pick(ds, "u10", "10u"), pick(ds, "v10", "10v"), pick(ds, "si10", "ws10"), pick(ds, "wdir10")
     if T is None:
         raise RuntimeError(f"no 2 m temperature among {sorted(ds)}")
     latn = "latitude" if "latitude" in T.dims or "latitude" in T.coords else "lat"
@@ -58,9 +94,25 @@ def arome() -> dict:
         times = pd.to_datetime(t["time"].values if "time" in t.coords else t["valid_time"].values, utc=True)
         p = s(P)
         g = s(G)
-        out[code] = {"t": [x.isoformat() for x in times], "T": [r1(v) for v in tv],
-                     "P": [r1(v) for v in deaccumulate(p.values)] if p is not None else [],
-                     "gust": [r1(v * 3.6, 0) for v in g.values] if g is not None else []}
+        q = {"t": [x.isoformat() for x in times], "T": [r1(v) for v in tv],
+             "P": [r1(v) for v in deaccumulate(p.values)] if p is not None else [],
+             "gust": [r1(v * 3.6, 0) for v in g.values] if g is not None else []}
+        u, v, ws, wd = s(U), s(V), s(WS), s(WD)
+        if ws is not None:
+            q["wind"] = [r1(x * 3.6, 0) for x in ws.values]
+        elif u is not None and v is not None:
+            q["wind"] = [r1(x * 3.6, 0) for x in np.hypot(u.values, v.values)]
+        if wd is not None:
+            q["wdir"] = [r1(x, 0) for x in wd.values]
+        elif u is not None and v is not None:
+            q["wdir"] = [r1(x, 0) for x in wind_dir(u.values, v.values)]
+        c = s(CL)
+        if c is not None:
+            q["C"] = cloud_pct(c.values)
+        rd = s(RAD)
+        if rd is not None:
+            q["R"] = [r1(x, 0) for x in radiation_wm2(rd.values)]
+        out[code] = add_pv(q, code)
     ref = T.attrs.get("GRIB_dataDate") or str(times[0])
     return {"name": "AROME France (Météo-France)", "ref": str(ref), "points": out}
 
@@ -81,7 +133,9 @@ def geosphere_params(meta: dict) -> dict:
         return None
 
     return {"T": find(["t2m"], "temperature", "2"), "P": find(["rr_acc", "rr"], "precipitation"),
-            "gust_u": find(["ugust"], "gust", "u"), "gust_v": find(["vgust"], "gust", "v"), "gust": find(["fx", "gust"], "gust")}
+            "gust_u": find(["ugust"], "gust", "u"), "gust_v": find(["vgust"], "gust", "v"), "gust": find(["fx", "gust"], "gust"),
+            "u": find(["u10m", "u10"], "10", "eastward"), "v": find(["v10m", "v10"], "10", "northward"),
+            "C": find(["tcc", "clct", "cc"], "total", "cloud"), "R": find(["grad", "glob", "ssrd"], "global", "radiation")}
 
 
 def parse_geosphere(js: dict, pm: dict, codes: list[str]) -> dict:
@@ -95,9 +149,18 @@ def parse_geosphere(js: dict, pm: dict, codes: list[str]) -> dict:
             G = np.hypot(g("gust_u"), g("gust_v")) * 3.6
         else:
             G = g("gust") * 3.6 if g("gust") is not None else None
-        out[code] = {"t": [x.isoformat() for x in ts], "T": [r1(v) for v in T] if T is not None else [],
-                     "P": [r1(v) for v in deaccumulate(P)] if P is not None else [],
-                     "gust": [r1(v, 0) for v in G] if G is not None else []}
+        q = {"t": [x.isoformat() for x in ts], "T": [r1(v) for v in T] if T is not None else [],
+             "P": [r1(v) for v in deaccumulate(P)] if P is not None else [],
+             "gust": [r1(v, 0) for v in G] if G is not None else []}
+        u, v = g("u"), g("v")
+        if u is not None and v is not None:
+            q["wind"] = [r1(x * 3.6, 0) for x in np.hypot(u, v)]
+            q["wdir"] = [r1(x, 0) for x in wind_dir(u, v)]
+        if g("C") is not None:
+            q["C"] = cloud_pct(g("C"))
+        if g("R") is not None:
+            q["R"] = [r1(x, 0) for x in radiation_wm2(g("R"))]
+        out[code] = add_pv(q, code)
     return out
 
 

@@ -68,8 +68,11 @@ def key_stations():
 
 
 def now_points(key):
-    return {"time": NOW.isoformat(), "points": [{"a": k["a"], "n": s[1], "lat": s[2], "lon": s[3], "z": s[4], "T": k["T"], "rr": 0.0,
-                                                 "gust": k["gust"], "rh": k["rh"], "sun": 0, "p": k["p"]} for k, s in zip(key, STATIONS)]}
+    import observations
+
+    return observations.add_pv({"time": NOW.isoformat(), "points": [{"a": k["a"], "n": s[1], "lat": s[2], "lon": s[3], "z": s[4], "T": k["T"], "rr": 0.0,
+                                                 "gust": k["gust"], "rh": k["rh"], "sun": 0, "p": k["p"],
+                                                 "gr": r1(60 if k["rh"] > 90 else 310, 0)} for k, s in zip(key, STATIONS)]})
 
 
 def radar():
@@ -172,7 +175,9 @@ def icon(lf):
         Pm = np.array([np.maximum.accumulate(cum * rng.lognormal(0, 0.45) + rng.gamma(0.4, 1.2) * (np.array(steps) > 70)) for _ in range(21)])
         mk = lambda M: {"h": steps, "m": [[r1(x) for x in row] for row in M], "q10": [r1(x) for x in np.percentile(M, 10, 0)],
                         "q50": [r1(x) for x in np.percentile(M, 50, 0)], "q90": [r1(x) for x in np.percentile(M, 90, 0)]}
-        plumes[ab] = {"T": mk(Tm), "P": mk(Pm)}
+        fogc = point(ab)[4] < 1000 and ab not in SOUTH
+        C = [r1(95 if (h < 54 and fogc) else 20 if h < 54 else 100 if h < 84 else 45, 0) for h in steps]
+        plumes[ab] = {"T": mk(Tm), "P": mk(Pm), "C": {"h": steps, "q50": C}}
     ch2 = {"ref": (NOW.replace(hour=6) - timedelta(hours=0)).isoformat()[:16] + "Z", "members": 21, "days": days,
            "total_med_png": draw_map(tot, ext, levels=PRECIP_LEVELS, colors=PRECIP_COLORS, label="mm"),
            "total_q90_png": draw_map(tot * 1.6, ext, levels=PRECIP_LEVELS, colors=PRECIP_COLORS, label="mm"), "plumes": plumes}
@@ -188,18 +193,22 @@ def climate():
     years = list(range(1864, 2026))
     trend = np.array([-1.55 + (0.35 if y > 1940 else 0) * (min(y, 1985) - 1940) / 45 + max(0, y - 1985) * 0.058 for y in years])
     anom = trend + rng.normal(0, 0.45, len(years))
+    yr = np.array(years)
+    base = anom[(yr >= 1880) & (yr <= 1940)].mean()
+    anom = anom - base  # against 1880-1940, as the pipeline does
+    norm9120 = float(anom[(yr >= 1991) & (yr <= 2020)].mean())
+    months = [round(v + norm9120, 2) for v in (1.9, 0.8, 1.6, 0.9, 0.4, 1.7, 0.6, 1.2, 1.5, 0.8, 1.1)]
     full = dict(zip(years, anom))
-    months = [1.9, 0.8, 1.6, 0.9, 0.4, 1.7, 0.6, 1.2, 1.5, 0.8, 1.1]
     ytd = float(np.mean(months))
     return {"stations": [s[0] for s in STATIONS], "years": years, "anom": [r1(v, 2) for v in anom], "year": 2026, "months": months,
-            "ytd": r1(ytd, 2), "rank": 3, "nyears": 163, "nmon": 11,
-            "ytd_top": [[2022, 1.34], [2024, 1.21], [2026, r1(ytd, 2)], [2023, 1.05], [2018, 0.98]],
+            "ytd": r1(ytd, 2), "rank": 3, "nyears": 163, "nmon": 11, "base": "1880–1940", "norm9120": r1(norm9120, 2),
+            "ytd_top": [[2022, r1(1.34 + norm9120, 2)], [2024, r1(1.21 + norm9120, 2)], [2026, r1(ytd, 2)], [2023, r1(1.05 + norm9120, 2)], [2018, r1(0.98 + norm9120, 2)]],
             "warmest": [[int(k), r1(v, 2)] for k, v in sorted(full.items(), key=lambda kv: -kv[1])[:5]]}
 
 
 def ecmwf_demo(lf, site: Path):
     """IFS/AIFS-like series from the local forecast with model-specific offsets, plus synthetic Europe maps."""
-    import ecmwf
+    import ecmwf_maps as ecmwf
 
     pts = {p["a"]: p for p in lf["points"]}
     t0 = datetime.fromisoformat(lf["run"]).replace(hour=0)
@@ -217,7 +226,20 @@ def ecmwf_demo(lf, site: Path):
                 k = min(h, len(p["T"]) - 1)
                 T.append(r1((p["T"][k] if h < len(p["T"]) else p["T"][-1] - 0.02 * (h - len(p["T"]))) + dT + 0.6 * np.sin(h / 17)))
                 P.append(r1(sum(x or 0 for x in p["rr"][max(0, h - 6):h]) * wet if h < len(p["rr"]) else (0.4 if 170 < h < 200 else 0)))
-            series[code] = {"t": [(t0 + timedelta(hours=h)).isoformat() for h in hrs], "T": T, "P": P, "wind": [r1(15 + 5 * np.sin(h / 9), 0) for h in hrs]}
+            tt = [(t0 + timedelta(hours=h)).isoformat() for h in hrs]
+            _, _, plat, plon, z = point(code)
+            fogc = z < 1000 and code not in SOUTH
+            C = [r1(92 if (h < 54 and fogc) else 15 if h < 54 else 100 if h < 84 else 40 + 20 * np.sin(h / 11), 0) for h in hrs]
+            import solar
+            import pandas as pd
+
+            R = [0.0]
+            for h0, h1, c in zip(hrs[:-1], hrs[1:], C[1:]):
+                th = pd.date_range(t0 + timedelta(hours=h0, minutes=30), periods=6, freq="1h")
+                R.append(r1(float(solar.clear_sky(th, plat, plon).mean()) * (1 - 0.75 * (c / 100) ** 2.5), 0))
+            series[code] = {"t": tt, "T": T, "P": P, "wind": [r1(15 + 5 * np.sin(h / 9), 0) for h in hrs],
+                            "wdir": [r1(60 if h < 54 else 240 if h < 100 else 300, 0) for h in hrs], "C": C, "R": R,
+                            "pv": ecmwf.pv_from_six_hourly(tt, R, T, plat, plon)}
         out["points"][key] = series
         frames = {pr: [] for pr in ecmwf.PRODUCTS}
         for st in range(0, 145, 12):
@@ -233,6 +255,8 @@ def ecmwf_demo(lf, site: Path):
                 if ecmwf.render(f, lat, lon, st, pr, site / "maps" / key / f"{pr}_{st:03d}.png"):
                     frames[pr].append(st)
         out["models"][key] = {"name": ecmwf.MODELS[key][1], "ref": t0.isoformat(), "frames": frames}
+    out["profile"] = profile_demo(ecmwf, t0)
+    out["solar"] = solar_demo(out["points"]["ifs"], t0)
     hrs = list(range(0, 73, 6))
     out["inversion"] = {"t": [(t0 + timedelta(hours=h)).isoformat() for h in hrs], "top": [r1(1100 + 60 * np.sin(h / 10), 0) if h < 54 else None for h in hrs],
                         "dT_850_925": [r1(5 - h / 15) for h in hrs]}
@@ -249,12 +273,82 @@ def ecmwf_demo(lf, site: Path):
     return out
 
 
+def profile_demo(ecmwf, t0):
+    """IFS-like pressure-level fields above Payerne at +0..+48 h, run through the real profile code."""
+    lat, lon = np.array([47.0, 46.75]), np.array([6.75, 7.0])
+    snd = sounding()
+    z, T, Td, p = (np.array(snd[k], float) for k in ("z", "T", "Td", "p"))
+    f = {}
+    for s_ in ecmwf.PROFILE_STEPS:
+        warm = 1.5 * s_ / 48  # mild air sinking into the Alps over two days
+        for lev in sorted(set(ecmwf.MAP_LEVELS + ecmwf.PROFILE_LEVELS)):
+            zz = float(np.interp(-lev, -p, z)) if lev < p[0] else 491 - (lev - p[0]) * 8.3
+            tt = float(np.interp(zz, z, T)) + (warm if zz > 1150 else 0)
+            dd = float(np.interp(zz, z, Td)) + (warm if zz > 1150 else 0)
+            rh = 100 * np.exp(17.62 * dd / (243.12 + dd) - 17.62 * tt / (243.12 + tt))
+            ws = 2 + zz / 600
+            wd = np.radians((40 + zz / 120) % 360)
+            f[("gh", lev, s_)] = np.full((2, 2), zz)
+            f[("t", lev, s_)] = np.full((2, 2), tt + 273.15)
+            f[("r", lev, s_)] = np.full((2, 2), rh)
+            f[("u", lev, s_)] = np.full((2, 2), -ws * np.sin(wd))
+            f[("v", lev, s_)] = np.full((2, 2), -ws * np.cos(wd))
+        f[("2t", 0, s_)] = np.full((2, 2), 273.15 + T[0])
+        f[("2d", 0, s_)] = np.full((2, 2), 273.15 + Td[0])
+        f[("sp", 0, s_)] = np.full((2, 2), p[0] * 100)
+    return ecmwf.profile_payerne(f, lat, lon, t0)
+
+
+def solar_demo(points, t0):
+    EE, NN, glat, glon = target_grid(2000)
+    ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+    a = alps(EE, NN)
+    levels = [0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8]
+    colors = ["#3b3f46", "#5a5e66", "#7d7f73", "#a39a6a", "#c9b45a", "#e6c840", "#f2b705", "#f29a05", "#e8762a"]
+    e_lake, n_lake = wgs84_to_lv95(46.85, 7.3)
+    days = []
+    for d, (plain, mount) in enumerate(((0.4, 2.6), (0.5, 2.5), (0.2, 0.4))):
+        y = plain + (mount - plain) * np.clip(a * 1.6, 0, 1) + 0.2 * np.sin(EE / 50000)
+        days.append({"d": (t0 + timedelta(days=d)).date().isoformat(), "partial": d == 0, "png": draw_map(y, ext, levels=levels, colors=colors, label="kWh/kWc"),
+                     "ch_mean": r1(float(y.mean()), 2), "ratio": 1.1})
+    return {"days": days, "levels": levels, "colors": colors}
+
+
+def seasonal_demo():
+    import seasonal
+
+    months = ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"]
+    per = {}
+    for k, name in enumerate(seasonal.REGIONS):
+        south = name in ("Sud des Alpes", "Grisons")
+        T = np.array([[0.9 + 0.3 * np.sin(m + k) + rng.normal(0, 0.8) for m in range(6)] for _ in range(51)])
+        P = np.array([[(-8 if south else 6) + 10 * np.sin(m / 2 + k) + rng.normal(0, 25) for m in range(6)] for _ in range(51)])
+        per[name] = {"T": T, "P": P}
+    return seasonal.summarise(per, months, "ECMWF SEAS5, données ouvertes", "2026-12-01")
+
+
 def regional_demo(lf):
+    import regional_models
+
     pts = {p["a"]: p for p in lf["points"]}
     out = {}
     for key, name, dT, n in (("arome", "AROME France (Météo-France)", -0.8, 51), ("claef", "C-LAEF (GeoSphere Austria, famille ALADIN)", 0.3, 60)):
-        out[key] = {"name": name, "ref": lf["run"], "points": {c: {"t": pts[c]["t"][:n], "T": [r1(v + dT + 0.3 * np.sin(i / 5)) for i, v in enumerate(pts[c]["T"][:n])],
-                                                                  "P": [r1(v * (1.2 if key == "arome" else 0.9)) for v in pts[c]["rr"][:n]], "gust": pts[c]["gust"][:n]} for c in CITIES}}
+        P = {}
+        for c in CITIES:
+            import solar
+            import pandas as pd
+
+            _, _, plat, plon, z = point(c)
+            fogc = z < 1000 and c not in SOUTH
+            t = pts[c]["t"][:n]
+            C = [r1(95 if (i < 54 and fogc) else 10 if i < 54 else 100, 0) for i in range(len(t))]
+            cs = solar.clear_sky(pd.to_datetime(t, utc=True) - pd.Timedelta(minutes=30), plat, plon)
+            q = {"t": t, "T": [r1(v + dT + 0.3 * np.sin(i / 5)) for i, v in enumerate(pts[c]["T"][:n])],
+                 "P": [r1(v * (1.2 if key == "arome" else 0.9)) for v in pts[c]["rr"][:n]], "gust": pts[c]["gust"][:n],
+                 "wind": pts[c]["wind"][:n], "wdir": [r1(70 if i < 54 else 230, 0) for i in range(len(t))], "C": C,
+                 "R": [r1(g * (1 - 0.75 * (cc / 100) ** 2.5), 0) for g, cc in zip(cs, C)]}
+            P[c] = regional_models.add_pv(q, c)
+        out[key] = {"name": name, "ref": lf["run"], "points": P}
     return out
 
 
@@ -269,7 +363,7 @@ def nowcast_demo(site: Path):
         f = 4 * np.exp(-(((EE - e0 - 4000 * k) / 30000) ** 2 + ((NN - n0 - 1500 * k) / 18000) ** 2)) + 1.5 * np.exp(-(((EE - e0 - 4000 * k + 60000) / 15000) ** 2 + ((NN - n0 - 1500 * k + 20000) / 12000) ** 2))
         obs.append(np.where(f > 0.1, f, 0))
     R = np.stack(obs)
-    Rf = nowcast.extrapolate(R, 24)
+    Rf = nowcast.extrapolate(R, nowcast.N_STEPS)
     d = site / "nowcast"
     d.mkdir(parents=True, exist_ok=True)
     t0 = NOW.replace(minute=0)
@@ -277,15 +371,16 @@ def nowcast_demo(site: Path):
         idx = 3 + k
         nowcast._save(draw_map(np.where(R[idx] > 0.1, R[idx], np.nan), ext, levels=nowcast.LEVELS, colors=nowcast.COLORS, label="mm/h"), d / f"obs_{k}.png")
         frames.append({"t": (t0 - timedelta(minutes=5 * (3 - k))).isoformat(), "kind": "obs", "png": f"nowcast/obs_{k}.png"})
-    for m in range(2, 24, 3):
+    for m in nowcast.FRAME_STEPS:
         name = f"fc_{(m + 1) * 5:03d}.png"
         nowcast._save(draw_map(np.where(Rf[m] > 0.1, Rf[m], np.nan), ext, levels=nowcast.LEVELS, colors=nowcast.COLORS, label="mm/h"), d / name)
         frames.append({"t": (t0 + timedelta(minutes=5 * (m + 1))).isoformat(), "kind": "fc", "png": f"nowcast/{name}"})
     pts = {}
     for c in CITIES:
         j, i = nowcast.point_index(ext, R.shape[1:], point(c)[2], point(c)[3])
-        pts[c] = {"now": r1(R[-1][j, i]), "fc": [r1(Rf[m][j, i]) for m in range(24)]}
-    return {"t0": t0.isoformat(), "step_min": 5, "frames": frames, "points": pts, "levels": nowcast.LEVELS, "colors": nowcast.COLORS}
+        win = lambda a: float(np.nanmax(a[max(0, j - 2):j + 3, max(0, i - 2):i + 3]))
+        pts[c] = {"now": r1(win(R[-1])), "fc": [r1(win(Rf[m])) for m in nowcast.POINT_STEPS]}
+    return {"t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in nowcast.POINT_STEPS], "frames": frames, "points": pts, "levels": nowcast.LEVELS, "colors": nowcast.COLORS}
 
 
 def fog_demo():
@@ -302,8 +397,8 @@ def build(out: Path, site: Path | None = None):
     key = key_stations()
     lf = local_forecast()
     brief = {"meta": {"built": NOW.isoformat(), "demo": True, "status": {k: "exemple" for k in ("now", "key", "radar", "sounding", "local", "icon", "climate", "ecmwf", "arome", "claef", "nowcast", "fog")}},
-             "now": now_points(key), "key": key, "radar": radar(), "sounding": sounding(), "local": lf, "icon": icon(lf), "climate": climate(),
-             "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(),
+             "now": now_points(key), "key": key, "radar": radar(), "sounding": {"error": "no sounding csv among 1 items (assets: {'pay': []}); MeteoSwiss lists radio soundings as arriving by the end of January 2027"}, "local": lf, "icon": icon(lf), "climate": climate(),
+             "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(), "seasonal": seasonal_demo(),
              "verify": {"lead": [1, 2, 3, 4, 5, 6, 7, 8], "mae": [0.9, 1.1, 1.3, 1.6, 1.8, 2.1, 2.3, 2.6], "n": [210] * 8, "bias": -0.2, "days": 30}}
     save_json(brief, out)
 

@@ -3,7 +3,7 @@ Fog and low stratus index by region: the share of ICON-CH2-EPS members (21) with
 of at least 85 % at the region's lowland points, every 3 h to 72 h. In the Swiss winter this is mostly
 the stratus deck under the inversion ("mer de brouillard"); fog at the ground is the same layer where it
 touches the ground. The top of the layer comes from the Payerne radiosounding (measured) and from IFS
-(ecmwf.inversion_series).
+(ecmwf_maps.inversion_series).
 """
 from __future__ import annotations
 

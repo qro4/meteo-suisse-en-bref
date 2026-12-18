@@ -109,10 +109,20 @@ def ch2() -> dict:
                      "pmax": r1(np.nanmax(prob_exceed(tot, 10)), 0)})
     total = np.clip(P[:, steps.index(max(steps))] - P[:, 0], 0, None)
     gt = regrid_nearest(lat, lon, total, glat, glon)
+    try:  # total cloud cover, for the weather symbols
+        CL, clat, clon, _, csteps = fetch("ogd-forecasting-icon-ch2", "CLCT", hours)
+        if np.nanmax(CL) <= 1.0001:
+            CL = CL * 100
+    except Exception as e:
+        print(f"ICON ch2 CLCT: {type(e).__name__}: {e}")
+        CL = None
     plumes = {}
     for ab in CITIES:
         _, name, plat, plon, _ = point(ab)
         plumes[ab] = {"T": plume(T, tlat, tlon, tsteps, plat, plon), "P": plume(P - P[:, :1], lat, lon, steps, plat, plon)}
+        if CL is not None:
+            c = plume(CL, clat, clon, csteps, plat, plon, nd=0)
+            plumes[ab]["C"] = {"h": c["h"], "q50": c["q50"]}
     return {"ref": ref, "members": int(P.shape[0]), "days": days,
             "total_med_png": draw_map(np.nanmedian(gt, axis=0), ext, levels=PRECIP_LEVELS, colors=PRECIP_COLORS, label="mm"),
             "total_q90_png": draw_map(np.nanpercentile(gt, 90, axis=0), ext, levels=PRECIP_LEVELS, colors=PRECIP_COLORS, label="mm"),

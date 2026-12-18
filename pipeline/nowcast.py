@@ -50,6 +50,11 @@ def extrapolate(frames: np.ndarray, n_steps: int) -> np.ndarray:
     return np.clip(out, 0, None)
 
 
+N_STEPS = 72  # 72 x 5 min = 6 h
+FRAME_STEPS = list(range(2, 24, 3)) + list(range(29, N_STEPS, 6))  # maps every 15 min to 2 h, then every 30 min to 6 h
+POINT_STEPS = list(range(2, N_STEPS, 3))  # point values every 15 min
+
+
 def point_index(extent, shape, lat, lon):
     e, n = wgs84_to_lv95(lat, lon)
     ny, nx = shape
@@ -72,7 +77,7 @@ def run(site_dir: Path) -> dict:
         fields.append(f)
     R = np.stack(fields)
     t0 = rzc[-1][0]
-    Rf = extrapolate(R, 24)  # 24 x 5 min = 2 h
+    Rf = extrapolate(R, N_STEPS)
     out_dir = site_dir / "nowcast"
     out_dir.mkdir(parents=True, exist_ok=True)
     frames = []
@@ -81,7 +86,7 @@ def run(site_dir: Path) -> dict:
         name = f"obs_{k}.png"
         _save(draw_map(np.where(R[idx] > 0, R[idx], np.nan), extent, levels=LEVELS, colors=COLORS, label="mm/h"), out_dir / name)
         frames.append({"t": t.isoformat(), "kind": "obs", "png": f"nowcast/{name}"})
-    for m in range(2, 24, 3):  # every 15 min, +15 to +120
+    for m in FRAME_STEPS:
         name = f"fc_{(m + 1) * 5:03d}.png"
         _save(draw_map(np.where(Rf[m] > 0, Rf[m], np.nan), extent, levels=LEVELS, colors=COLORS, label="mm/h"), out_dir / name)
         frames.append({"t": (t0 + timedelta(minutes=5 * (m + 1))).isoformat(), "kind": "fc", "png": f"nowcast/{name}"})
@@ -90,8 +95,8 @@ def run(site_dir: Path) -> dict:
         _, _, la, lo, _ = point(code)
         j, i = point_index(extent, R.shape[1:], la, lo)
         win = lambda a: float(np.nanmax(a[max(0, j - 2):j + 3, max(0, i - 2):i + 3]))  # 5 km box
-        pts[code] = {"now": r1(win(R[-1])), "fc": [r1(win(Rf[m])) for m in range(24)]}
-    return {"t0": t0.isoformat(), "step_min": 5, "frames": frames, "points": pts, "levels": LEVELS, "colors": COLORS}
+        pts[code] = {"now": r1(win(R[-1])), "fc": [r1(win(Rf[m])) for m in POINT_STEPS]}
+    return {"t0": t0.isoformat(), "fc_min": [5 * (m + 1) for m in POINT_STEPS], "frames": frames, "points": pts, "levels": LEVELS, "colors": COLORS}
 
 
 def _save(data_uri: str, path: Path) -> None:

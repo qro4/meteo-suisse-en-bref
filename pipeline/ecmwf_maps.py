@@ -1,0 +1,442 @@
+"""
+ECMWF open data (CC BY 4.0): IFS (physics model, 9 km, published at 0.25°) and AIFS Single (machine-learning
+model, 0.25°), through the ecmwf-opendata package.
+
+  maps    Europe charts every 6 h to 144 h for both models, written as PNG files under <site>/maps/:
+          mslp_jet (MSLP + 250 hPa wind), z500_t850, precip (6 h precipitation + MSLP), t2m
+  points  6-hourly 2 m temperature, precipitation, 10 m wind and direction, total cloud cover and solar
+          radiation (with the potential photovoltaic output) at the forecast points, to 240 h
+  profile IFS vertical profile above Payerne at +0 to +48 h, standing in for the radio sounding until
+          MeteoSwiss publishes it
+  solar   daily potential photovoltaic yield over Switzerland (kWh per kWp) for the next days, from IFS
+  soil    IFS volumetric soil moisture of the top layer over Switzerland, now and in 5 days
+  inversion  estimated top of the moist layer under an inversion above the Plateau (Payerne), from IFS
+             relative humidity and temperature at 1000/925/850/700 hPa: a coarse proxy for the stratus top
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+
+import solar
+from geo import CITIES, EUROPE, WIN, draw_map, point, regrid_nearest, target_grid
+from ogd import r1
+
+BOX = (-20.0, 40.0, 33.0, 68.0)  # lon0, lon1, lat0, lat1
+MAP_STEPS = list(range(0, 145, 6))
+PT_STEPS = list(range(0, 241, 6))
+PRODUCTS = {
+    "mslp_jet": "Pression au niveau de la mer et courant-jet à 250 hPa",
+    "z500_t850": "Géopotentiel à 500 hPa et température à 850 hPa",
+    "precip": "Précipitations sur 6 h et pression",
+    "t2m": "Température à 2 m",
+}
+MODELS = {"ifs": ("ifs", "IFS (ECMWF)"), "aifs": ("aifs-single", "AIFS Single (ECMWF, IA)")}
+SFC = ["msl", "2t", "tp", "10u", "10v"]
+SFC_OPTIONAL = ["tcc", "ssrd", "2d", "sp"]  # requested separately: a model without one of them must not fail
+MAP_LEVELS = [250, 500, 700, 850, 925, 1000]
+PROFILE_LEVELS = [100, 150, 200, 300, 400, 600]  # added to MAP_LEVELS for the Payerne profile (IFS only)
+PROFILE_STEPS = [0, 12, 24, 36, 48]
+PAYERNE = (46.81, 6.94, 491)
+
+
+# ---------------------------------------------------------------- download and read
+def retrieve(model: str, target: str, resol: str = "0p25", **req):
+    from ecmwf.opendata import Client
+
+    c = Client(source="ecmwf", model=model, resol=resol)
+    return c.retrieve(type="fc", target=target, **req)
+
+
+def read_fields(path: str, box=BOX):
+    """{(shortName, level, step): 2D array} cropped to box, plus lat/lon 1D axes (lat descending)."""
+    import earthkit.data as ekd
+
+    fl = ekd.from_source("file", path)
+    out, lat, lon, sel = {}, None, None, None
+    for f in fl:
+        if lat is None:
+            ll = f.to_latlon()
+            la, lo = np.asarray(ll["lat"]), np.asarray(ll["lon"])
+            la1, lo1 = (la[:, 0], lo[0, :]) if la.ndim == 2 else (np.unique(la)[::-1], np.unique(lo))
+            lo1 = np.where(lo1 > 180, lo1 - 360, lo1)
+            order = np.argsort(lo1)
+            jj = np.where((la1 >= box[2]) & (la1 <= box[3]))[0]
+            ii = order[(lo1[order] >= box[0]) & (lo1[order] <= box[1])]
+            lat, lon, sel = la1[jj], lo1[ii], (jj, ii)
+        v = np.asarray(f.to_numpy()).reshape(len(la1), len(lo1))[np.ix_(sel[0], sel[1])]
+        md = f.metadata
+        step = md("endStep") if md("endStep", default=None) is not None else md("step")
+        out[(md("shortName"), int(md("level", default=0) or 0), int(step))] = v.astype("float32")
+    return out, lat, lon
+
+
+def fetch_model(key: str, steps: list[int], tmp: str):
+    model = MODELS[key][0]
+    sfc = os.path.join(tmp, f"{key}_sfc.grib2")
+    pl = os.path.join(tmp, f"{key}_pl.grib2")
+    res = retrieve(model, sfc, step=steps, param=SFC)
+    a, lat, lon = read_fields(sfc)
+    missing = []
+    for prm in SFC_OPTIONAL:
+        path = os.path.join(tmp, f"{key}_{prm}.grib2")
+        try:
+            retrieve(model, path, step=steps, param=[prm])
+            a.update(read_fields(path)[0])
+        except Exception as e:
+            missing.append(prm)
+            print(f"ecmwf {key}: no {prm} ({type(e).__name__}: {str(e)[:120]})")
+    params_pl = ["gh", "t", "u", "v", "r"] if key == "ifs" else ["gh", "t", "u", "v"]
+    retrieve(model, pl, step=[s for s in steps if s <= max(MAP_STEPS)], param=params_pl, levtype="pl", levelist=MAP_LEVELS)
+    a.update(read_fields(pl)[0])
+    if key == "ifs":
+        prof = os.path.join(tmp, f"{key}_prof.grib2")
+        try:
+            retrieve(model, prof, step=PROFILE_STEPS, param=params_pl, levtype="pl", levelist=PROFILE_LEVELS)
+            a.update(read_fields(prof)[0])
+        except Exception as e:
+            print(f"ecmwf {key}: no upper levels for the profile ({type(e).__name__}: {str(e)[:120]})")
+    ref = res.datetime if hasattr(res, "datetime") else None
+    return a, lat, lon, ref, missing
+
+
+# ---------------------------------------------------------------- maps
+def _fig(lat, lon):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig = plt.figure(figsize=(8.4, 6.0), dpi=100)
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(BOX[0], BOX[1])
+    ax.set_ylim(BOX[2], BOX[3])
+    ax.set_aspect(1 / np.cos(np.deg2rad(50)))
+    ax.axis("off")
+    return fig, ax, plt
+
+
+def _outline(ax):
+    for p in EUROPE["polys"]:
+        r = np.array(p["r"])
+        ax.plot(r[:, 0], r[:, 1], color="#333" if p["c"] == "CHE" else "#555", lw=1.2 if p["c"] == "CHE" else 0.45, zorder=4)
+
+
+def render(fields, lat, lon, step: int, product: str, path: Path) -> bool:
+    g = lambda s, lev=0: fields.get((s, lev, step))
+    fig, ax, plt = _fig(lat, lon)
+    X, Y = np.meshgrid(lon, lat)
+    msl = g("msl")
+    try:
+        if product == "mslp_jet":
+            u, v = g("u", 250), g("v", 250)
+            if u is None or msl is None:
+                return False
+            ws = np.hypot(u, v)
+            ax.contourf(X, Y, ws, levels=[30, 40, 50, 60, 70, 80, 100, 130], colors=["#d7e9f5", "#a9d0eb", "#74afd9", "#4a86c2", "#7b62b0", "#b0479b", "#d6286c"], zorder=1)
+        elif product == "z500_t850":
+            t = g("t", 850)
+            if t is None:
+                return False
+            t = t - 273.15 if np.nanmean(t) > 100 else t
+            ax.contourf(X, Y, t, levels=np.arange(-30, 31, 3), cmap="RdBu_r", extend="both", zorder=1)
+            z = g("gh", 500)
+            if z is not None:
+                cs = ax.contour(X, Y, z / 10, levels=np.arange(480, 600, 6), colors="#111", linewidths=0.9, zorder=3)
+                ax.clabel(cs, fmt="%d", fontsize=7)
+            msl = None
+        elif product == "precip":
+            a, b = g("tp"), fields.get(("tp", 0, step - 6))
+            if a is None or step == 0:
+                return False
+            pr = (a - (b if b is not None else 0)) * 1000
+            ax.contourf(X, Y, pr, levels=[0.2, 1, 2, 5, 10, 20, 40, 80], colors=["#cfe8d8", "#8fd0a8", "#4cae79", "#1f8a5b", "#f2c94c", "#e8862a", "#c0392b"], extend="max", zorder=1)
+        elif product == "t2m":
+            t = g("2t")
+            if t is None:
+                return False
+            t = t - 273.15 if np.nanmean(t) > 100 else t
+            ax.contourf(X, Y, t, levels=np.arange(-24, 37, 3), cmap="RdBu_r", extend="both", zorder=1)
+            ax.contour(X, Y, t, levels=[0], colors="#1f5fa8", linewidths=1.2, zorder=2)
+            msl = None
+        if msl is not None:
+            m = msl / 100 if np.nanmean(msl) > 2000 else msl
+            cs = ax.contour(X, Y, m, levels=np.arange(940, 1060, 4), colors="#111", linewidths=0.7, zorder=3)
+            ax.clabel(cs, fmt="%d", fontsize=6.5)
+        _outline(ax)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(path, format="png", dpi=100)
+        return True
+    finally:
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------- points and diagnostics
+def nearest(lat, lon, plat, plon):
+    return int(np.abs(lat - plat).argmin()), int(np.abs(lon - plon).argmin())
+
+
+def _c(v):
+    return float(v) - 273.15 if v > 100 else float(v)
+
+
+def point_series(fields, lat, lon, ref, steps) -> dict:
+    out = {}
+    for code in CITIES:
+        _, name, plat, plon, _ = point(code)
+        j, i = nearest(lat, lon, plat, plon)
+        T, P, W, D, C, R, t = [], [], [], [], [], [], []
+        prev, prev_r, prev_s = 0.0, 0.0, 0
+        for s in steps:
+            t2, tp, u, v, cc, sr = (fields.get((k, 0, s)) for k in ("2t", "tp", "10u", "10v", "tcc", "ssrd"))
+            if t2 is None:
+                continue
+            t.append((ref + timedelta(hours=s)).isoformat() if ref else s)
+            T.append(r1(_c(t2[j, i])))
+            acc = float(tp[j, i]) * 1000 if tp is not None else None
+            P.append(r1(max(0.0, acc - prev)) if acc is not None else None)
+            prev = acc if acc is not None else prev
+            if u is not None and v is not None:
+                W.append(r1(np.hypot(u[j, i], v[j, i]) * 3.6, 0))
+                D.append(r1((np.degrees(np.arctan2(-u[j, i], -v[j, i])) + 360) % 360, 0))  # direction the wind comes from
+            else:
+                W.append(None)
+                D.append(None)
+            C.append(r1(cc[j, i] * (100 if cc[j, i] <= 1.0001 else 1), 0) if cc is not None else None)
+            if sr is not None and s > prev_s:  # accumulated J/m2 -> mean W/m2 over the interval
+                R.append(r1(max(0.0, (float(sr[j, i]) - prev_r) / ((s - prev_s) * 3600)), 0))
+                prev_r = float(sr[j, i])
+            else:
+                R.append(None if sr is None else 0.0)
+            prev_s = s
+        q = {"t": t, "T": T, "P": P, "wind": W, "wdir": D, "C": C, "R": R}
+        q["pv"] = pv_from_six_hourly(t, R, T, plat, plon)
+        if q["pv"] is None:
+            del q["pv"]
+        out[code] = q
+    return out
+
+
+def pv_from_six_hourly(t, R, T, plat, plon):
+    """Potential PV output from 6-hourly mean radiation (R[k] is the mean over the 6 h ending at t[k])."""
+    if not any(x is not None for x in R[1:]):
+        return None
+    try:
+        th, gh = solar.hourly_from_means(t[1:], [np.nan if x is None else x for x in R[1:]], 6, plat, plon)
+        tt = pd_times(t[1:]).asi8
+        temp = np.interp(th.asi8, tt, [x if x is not None else np.nan for x in T[1:]])
+        return solar.series(th, gh, temp, plat, plon)
+    except Exception as e:
+        return {"error": str(e)[:120]}
+
+
+def pd_times(t):
+    import pandas as pd
+
+    return pd.DatetimeIndex(pd.to_datetime(t, utc=True))
+
+
+def stratus_top(prof: dict) -> float | None:
+    """prof: {level hPa: (z m, T degC, RH %)}. Top of the moist layer (RH >= 90 %) under a temperature inversion,
+    interpolated half-way to the first dry level; None when there is no capped moist layer."""
+    levs = sorted(prof, reverse=True)  # 1000, 925, 850, 700
+    top = None
+    for k in range(len(levs) - 1):
+        lo, hi = prof[levs[k]], prof[levs[k + 1]]
+        if lo[2] >= 90 and hi[2] < 90:
+            if hi[1] >= lo[1] - 1.0:  # warmer, or nearly so, above: capped
+                top = (lo[0] + hi[0]) / 2
+            break
+    return top
+
+
+def inversion_series(fields, lat, lon, ref, steps, plat=46.81, plon=6.94) -> dict:
+    j, i = nearest(lat, lon, plat, plon)
+    t_out, tops, dT = [], [], []
+    for s in steps:
+        prof = {}
+        for lev in (1000, 925, 850, 700):
+            z, t, r = (fields.get((k, lev, s)) for k in ("gh", "t", "r"))
+            if z is None or t is None or r is None:
+                continue
+            prof[lev] = (float(z[j, i]), float(t[j, i]) - (273.15 if t[j, i] > 100 else 0), float(r[j, i]))
+        if len(prof) < 3:
+            continue
+        t_out.append((ref + timedelta(hours=s)).isoformat() if ref else s)
+        top = stratus_top(prof)
+        tops.append(r1(top, 0) if top is not None else None)
+        dT.append(r1(prof[850][1] - prof[925][1]) if 850 in prof and 925 in prof else None)
+    return {"t": t_out, "top": tops, "dT_850_925": dT}
+
+
+def dewpoint(t_c, rh):
+    rh = np.clip(rh, 1, 100)
+    a, b = 17.62, 243.12
+    g = np.log(rh / 100) + a * t_c / (b + t_c)
+    return b * g / (a - g)
+
+
+def profile_payerne(fields, lat, lon, ref, steps=PROFILE_STEPS) -> dict:
+    """Profiles in the same form as atmosphere.profile(), from IFS pressure levels (plus 2 m values) above Payerne."""
+    plat, plon, zs = PAYERNE
+    j, i = nearest(lat, lon, plat, plon)
+    levels = sorted(set(MAP_LEVELS + PROFILE_LEVELS), reverse=True)
+    out = []
+    for s in steps:
+        rows = []
+        t2, d2, sp = (fields.get((k, 0, s)) for k in ("2t", "2d", "sp"))
+        if t2 is not None:
+            tc = _c(t2[j, i])
+            rows.append((float(sp[j, i]) / 100 if sp is not None else np.nan, float(zs), tc, _c(d2[j, i]) if d2 is not None else np.nan, np.nan, np.nan))
+        for lev in levels:
+            z, t, r, u, v = (fields.get((k, lev, s)) for k in ("gh", "t", "r", "u", "v"))
+            if z is None or t is None or float(z[j, i]) <= zs + 20:
+                continue
+            tc = _c(t[j, i])
+            rows.append((float(lev), float(z[j, i]), tc, float(dewpoint(tc, float(r[j, i]))) if r is not None else np.nan,
+                         float(np.hypot(u[j, i], v[j, i])) if u is not None else np.nan,
+                         float((np.degrees(np.arctan2(-u[j, i], -v[j, i])) + 360) % 360) if u is not None else np.nan))
+        if len(rows) < 6:
+            continue
+        import pandas as pd
+
+        from atmosphere import profile
+
+        df = pd.DataFrame(rows, columns=["p", "z", "T", "Td", "ws", "wd"]).sort_values("z")
+        if not np.isfinite(df["p"].iloc[0]):  # no surface pressure: hydrostatic guess from the first level
+            df.iloc[0, 0] = df["p"].iloc[1] * np.exp((df["z"].iloc[1] - zs) / 8000)
+        pr = profile(df, {k: k for k in ("p", "z", "T", "Td", "ws", "wd")})
+        pr["time"] = (ref + timedelta(hours=s)).isoformat() if ref else None
+        pr["step"] = s
+        pr["source"] = "IFS"
+        out.append(pr)
+    if not out:
+        raise RuntimeError("no IFS profile above Payerne")
+    return {"ref": ref.isoformat() if ref else None, "profiles": out}
+
+
+def solar_maps(fields, lat, lon, ref, points: dict) -> dict:
+    """Daily potential PV yield over Switzerland for the next three local days. Daily irradiation comes from
+    IFS ssrd; the factor from irradiation to yield (tilt gain, temperature, losses) is taken from the nearest
+    forecast point, which is close enough for a regional map."""
+    import pandas as pd
+
+    keys = sorted(k[2] for k in fields if k[0] == "ssrd")
+    if len(keys) < 5 or ref is None:
+        raise RuntimeError("no ssrd field")
+    box = (5.0, 11.5, 45.2, 48.5)
+    jj = np.where((lat >= box[2]) & (lat <= box[3]))[0]
+    ii = np.where((lon >= box[0]) & (lon <= box[1]))[0]
+    sl, so = lat[jj], lon[ii]
+    LA, LO = np.meshgrid(sl, so, indexing="ij")
+    EE, NN, glat, glon = target_grid(2000)
+    ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+    tz = "Europe/Zurich"
+    today = pd.Timestamp.now(tz=tz).normalize()
+    levels = [0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8]
+    colors = ["#3b3f46", "#5a5e66", "#7d7f73", "#a39a6a", "#c9b45a", "#e6c840", "#f2b705", "#f29a05", "#e8762a"]
+    days = []
+    for d in range(3):
+        d0 = today + pd.Timedelta(days=d)
+        # whole local day 00-24 h: interpolate the accumulation to the day bounds
+        r0 = pd.Timestamp(ref)
+        r0 = r0.tz_localize("UTC") if r0.tzinfo is None else r0.tz_convert("UTC")
+        h0 = (d0.tz_convert("UTC") - r0) / pd.Timedelta(hours=1)
+        h1 = h0 + 24
+        if h1 > keys[-1]:
+            break
+        acc = np.stack([fields[("ssrd", 0, k)][np.ix_(jj, ii)] for k in keys])
+        kk = np.asarray(keys, float)
+
+        def at(h):  # linear interpolation of the accumulation in time, whole grid at once
+            n = int(np.clip(np.searchsorted(kk, h) - 1, 0, len(kk) - 2))
+            w = (h - kk[n]) / (kk[n + 1] - kk[n])
+            return acc[n] * (1 - w) + acc[n + 1] * w
+
+        kwh_m2 = np.clip(at(h1) - at(max(h0, 0.0)), 0, None) / 3.6e6
+        key = d0.date().isoformat()
+        ratios = []
+        for code, q in points.items():
+            pv = q.get("pv") or {}
+            if pv.get("day", {}).get(key) is not None:
+                _, _, plat, plon, _ = point(code)
+                a, b = nearest(sl, so, plat, plon)
+                if kwh_m2[a, b] > 0.05:
+                    ratios.append(pv["day"][key] / kwh_m2[a, b])
+        ratio = float(np.median(ratios)) if ratios else 1.0
+        yld = kwh_m2 * ratio
+        g = regrid_nearest(LA.ravel(), LO.ravel(), yld.ravel(), glat, glon, max_km=20)
+        days.append({"d": key, "partial": bool(h0 < 0), "png": draw_map(g, ext, levels=levels, colors=colors, label="kWh/kWc"), "ch_mean": r1(float(np.nanmean(yld)), 2), "ratio": r1(ratio, 2)})
+    return {"days": days, "levels": levels, "colors": colors}
+
+
+def soil(tmp: str) -> dict:
+    """IFS top-layer volumetric soil moisture over Switzerland at +0 h and +120 h."""
+    last = None
+    for resol in ("0p1", "0p25"):
+        for req in ({"param": ["vsw"], "levtype": "sol", "levelist": [1]}, {"param": ["swvl1"]}):
+            path = os.path.join(tmp, f"soil_{resol}.grib2")
+            try:
+                res = retrieve("ifs", path, resol=resol, step=[0, 120], **req)
+                f, lat, lon = read_fields(path, box=(5.0, 11.5, 45.2, 48.5))
+            except Exception as e:
+                last = e
+                continue
+            keys = sorted(f, key=lambda k: k[2])
+            if len(keys) < 2:
+                continue
+            EE, NN, glat, glon = target_grid(2000)
+            LA, LO = np.meshgrid(lat, lon, indexing="ij")
+            ext = (WIN[0], WIN[1], WIN[2], WIN[3])
+            levels = [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
+            colors = ["#8c510a", "#bf812d", "#dfc27d", "#f6e8c3", "#c7eae5", "#80cdc1", "#35978f", "#01665e"]
+            now, later = f[keys[0]], f[keys[-1]]
+            gn = regrid_nearest(LA.ravel(), LO.ravel(), now.ravel(), glat, glon, max_km=20)
+            gl = regrid_nearest(LA.ravel(), LO.ravel(), later.ravel(), glat, glon, max_km=20)
+            pts = {}
+            for code in CITIES:
+                _, _, plat, plon, _ = point(code)
+                j, i = nearest(lat, lon, plat, plon)
+                pts[code] = [r1(now[j, i], 3), r1(later[j, i], 3)]
+            return {"ref": res.datetime.isoformat() if hasattr(res, "datetime") else None, "resol": resol, "param": keys[0][0],
+                    "now_png": draw_map(gn, ext, levels=levels, colors=colors, label="m3/m3"),
+                    "d5_png": draw_map(gl - gn + 0.25, ext, levels=[0.15, 0.20, 0.23, 0.245, 0.255, 0.27, 0.30, 0.35], colors=["#8c510a", "#bf812d", "#dfc27d", "#f5f5f5", "#c7eae5", "#5ab4ac", "#01665e"], label="Δ"),
+                    "levels": levels, "colors": colors, "points": pts}
+    raise RuntimeError(f"no soil moisture field ({last})")
+
+
+# ---------------------------------------------------------------- run
+def run(site_dir: Path) -> dict:
+    out = {"products": PRODUCTS, "models": {}, "points": {}}
+    with tempfile.TemporaryDirectory() as tmp:
+        for key, (model, label) in MODELS.items():
+            try:
+                f, lat, lon, ref, missing = fetch_model(key, PT_STEPS, tmp)
+            except Exception as e:
+                out["models"][key] = {"name": label, "error": f"{type(e).__name__}: {e}"[:300]}
+                print(f"ecmwf {key}: {e}")
+                continue
+            frames = {}
+            for prod in PRODUCTS:
+                ok = [s for s in MAP_STEPS if render(f, lat, lon, s, prod, site_dir / "maps" / key / f"{prod}_{s:03d}.png")]
+                frames[prod] = ok
+            out["models"][key] = {"name": label, "ref": ref.isoformat() if ref else None, "frames": frames, "missing": missing}
+            out["points"][key] = point_series(f, lat, lon, ref, PT_STEPS)
+            if key == "ifs":
+                for name, fn in (("inversion", lambda: inversion_series(f, lat, lon, ref, [s for s in MAP_STEPS if s <= 72])),
+                                 ("profile", lambda: profile_payerne(f, lat, lon, ref)),
+                                 ("solar", lambda: solar_maps(f, lat, lon, ref, out["points"]["ifs"]))):
+                    try:
+                        out[name] = fn()
+                    except Exception as e:
+                        out[name] = {"error": f"{type(e).__name__}: {e}"[:200]}
+            del f
+        try:
+            out["soil"] = soil(tmp)
+        except Exception as e:
+            out["soil"] = {"error": f"{type(e).__name__}: {e}"[:300]}
+    return out

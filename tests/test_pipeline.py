@@ -158,7 +158,7 @@ def test_earthkit_plugin_imports():
 
 
 # ---------------------------------------------------------------- new sources
-import ecmwf  # noqa: E402
+import ecmwf_maps as ecmwf  # noqa: E402
 import fog  # noqa: E402
 import nowcast  # noqa: E402
 import regional_models  # noqa: E402
@@ -240,3 +240,100 @@ def test_cosmo_definitions_path():
     except ImportError:
         return
     assert os.environ["ECCODES_DEFINITION_PATH"].startswith(str(eccodes_cosmo_resources.get_definitions_path()))
+
+
+def test_no_module_shadows_an_installed_package():
+    # pipeline/ecmwf.py once hid the ecmwf-opendata package ("'ecmwf' is not a package")
+    pipe = Path(__file__).resolve().parent.parent / "pipeline"
+    for name in ("ecmwf", "earthkit", "eccodes", "cv2", "pandas", "numpy", "requests", "h5py", "meteofetch", "matplotlib", "scipy"):
+        assert not (pipe / f"{name}.py").exists() and not (pipe / name).is_dir(), name
+    import importlib
+    import sys
+    sys.modules.pop("ecmwf", None)
+    assert importlib.util.find_spec("ecmwf.opendata") is not None
+
+
+def test_climate_rebased_on_preindustrial():
+    import observations
+
+    yrs = np.arange(1864, 2026)
+    Y = pd.DataFrame({s: 0.01 * (yrs - 1960) + o for s, o in (("BAS", 0.1), ("BER", -0.2), ("GVE", 0.0), ("NEW", 0.3))}, index=yrs)
+    Y.loc[Y.index < 1990, "NEW"] = np.nan  # too short for 1880-1940
+    mi = pd.date_range("1864-01-01", "2025-12-01", freq="MS")
+    M = pd.DataFrame({s: 0.01 * (mi.year - 1960) + np.sin(mi.month) for s in Y.columns}, index=mi)
+    Y2, M2, base = observations.rebase(Y, M)
+    assert base == "1880–1940" and list(Y2.columns) == ["BAS", "BER", "GVE"]
+    assert abs(Y2.loc[1880:1940].mean().max()) < 1e-9
+    assert abs(Y2.loc[2020, "BAS"] - 0.01 * (2020 - 1910)) < 1e-9
+    assert abs(M2[M2.index.year.isin(range(1880, 1941))].groupby(M2.index[M2.index.year.isin(range(1880, 1941))].month).mean().abs().max().max()) < 1e-9
+
+
+# ---------------------------------------------------------------- round 3
+import seasonal  # noqa: E402
+import solar  # noqa: E402
+
+
+def test_pv_model_clear_sky_days():
+    t = pd.date_range("2026-06-21 00:30", periods=24, freq="1h", tz="UTC")
+    s = solar.series(t, solar.clear_sky(t, 46.81, 6.94), np.full(24, 20.0), 46.81, 6.94)
+    assert 6 < max(s["day"].values()) < 8 and 0.7 < max(s["kw"]) < 0.9
+    t = pd.date_range("2026-12-21 00:30", periods=24, freq="1h", tz="UTC")
+    s = solar.series(t, solar.clear_sky(t, 46.81, 6.94), np.full(24, 0.0), 46.81, 6.94)
+    assert 2 < max(s["day"].values()) < 3.5
+    assert solar.power(t, np.zeros(24)).max() == 0
+
+
+def test_pv_spreading_keeps_energy():
+    th, g = solar.hourly_from_means(pd.to_datetime(["2026-12-18 12:00", "2026-12-18 18:00"], utc=True), [200, 50], 6, 46.8, 7.0)
+    assert np.allclose(g.reshape(2, 6).mean(axis=1), [200, 50])
+
+
+def test_ifs_profile_above_payerne():
+    lat, lon = np.array([47.0, 46.75]), np.array([6.75, 7.0])
+    f = {}
+    zt = {1000: (100, 4), 925: (760, 2), 850: (1450, 5), 700: (3000, -4), 600: (4200, -11), 500: (5550, -20), 400: (7100, -31),
+          300: (9050, -45), 250: (10300, -52), 200: (11700, -56), 150: (13500, -58), 100: (16100, -60)}
+    for lev, (z, t) in zt.items():
+        f[("gh", lev, 0)] = np.full((2, 2), z, float)
+        f[("t", lev, 0)] = np.full((2, 2), t + 273.15)
+        f[("r", lev, 0)] = np.full((2, 2), 98.0 if lev >= 925 else 40.0)
+        f[("u", lev, 0)] = np.full((2, 2), 5.0)
+        f[("v", lev, 0)] = np.zeros((2, 2))
+    f[("2t", 0, 0)] = np.full((2, 2), 273.15 + 1.0)
+    f[("2d", 0, 0)] = np.full((2, 2), 273.15 + 0.5)
+    f[("sp", 0, 0)] = np.full((2, 2), 95800.0)
+    from datetime import datetime
+
+    out = ecmwf.profile_payerne(f, lat, lon, datetime(2026, 12, 18), steps=[0])["profiles"][0]
+    assert out["p"][0] == 958 and out["z"][0] == 491 and 1000 not in out["p"]  # 1000 hPa lies below Payerne
+    assert out["inv"] and out["inv"]["top"] == 1450 and out["zero"]  # inversion 925->850, 0 degC crossed aloft
+    assert out["wd"][-1] == 270 and out["source"] == "IFS"
+
+
+def test_seasonal_summary_and_open_meteo_parsing():
+    locs = []
+    for name, pts in seasonal.REGIONS.items():
+        for _ in pts:
+            m = {"time": ["2027-01-01", "2027-02-01", "2027-03-01", "2027-04-01", "2027-05-01", "2027-06-01"]}
+            for k in range(1, 4):
+                m[f"temperature_2m_anomaly_member0{k}"] = [k - 1.0] * 6
+                m[f"precipitation_anomaly_member0{k}"] = [10.0 * (k - 2)] * 6
+            locs.append({"monthly": m})
+    pts = [(n, a, b) for n, ps in seasonal.REGIONS.items() for a, b in ps]
+    out = seasonal._read_om(locs, pts, "temperature_2m_anomaly", "precipitation_anomaly")
+    r = out["regions"]["Plateau"]
+    assert out["months"][0] == "2027-01" and r["T"][0] == 1.0 and r["T_above"][0] == 67 and r["P"][0] == 0 and r["members"] == 3
+    assert seasonal.init_dates(__import__("datetime").date(2026, 12, 3))[0].month == 11
+    assert seasonal.days_in("2027-02") == 28
+
+
+def test_radiation_and_cloud_helpers():
+    acc = np.cumsum([0, 3.6e5, 7.2e5, 0])
+    assert list(regional_models.radiation_wm2(acc)) == [0, 100, 200, 0]
+    assert list(regional_models.radiation_wm2([0, 150, 300])) == [0, 150, 300]
+    assert regional_models.cloud_pct([0, 0.5, 1]) == [0, 50, 100]
+    assert round(float(regional_models.wind_dir([5.0], [0.0])[0])) == 270  # wind blowing towards the east comes from the west
+
+
+def test_nowcast_six_hours():
+    assert nowcast.N_STEPS * 5 == 360 and nowcast.FRAME_STEPS[-1] == 71 and len(nowcast.POINT_STEPS) == 24
