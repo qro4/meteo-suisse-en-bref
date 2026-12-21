@@ -647,3 +647,33 @@ def test_measured_weather_gives_last_days_and_a_year(monkeypatch):
     out = solar_app.measured_weather(dict(solar_app.DEFAULT_CONFIG))
     assert len(out["year"]["ghi"]) == 365 * 24 and out["year"]["coverage"] > 0.99
     assert 7 * 24 <= len(out["last"]["t"]) <= 8 * 24
+
+
+def test_isolated_run_passes_absolute_paths(tmp_path, monkeypatch):
+    """The child process runs in pipeline/: relative output folders must not be resolved there (maps went missing)."""
+    import isolated
+
+    monkeypatch.chdir(tmp_path)
+    out = isolated.run("os.path", "abspath", Path("_site"))
+    assert out == str(tmp_path / "_site")
+
+
+def test_build_marks_naive_times_as_utc():
+    import build_site
+
+    d = build_site.utc_stamps({"t": ["2026-12-21T12:00:00", "2026-12-21T12:00:00+00:00", "2026-12-21"], "x": "2026-12-21 06:00"})
+    assert d == {"t": ["2026-12-21T12:00:00Z", "2026-12-21T12:00:00+00:00", "2026-12-21"], "x": "2026-12-21T06:00Z"}
+
+
+def test_aifs_interval_precipitation_becomes_running_total_in_metres(monkeypatch):
+    import ecmwf_maps
+
+    la, lo = np.array([46.0, 47.0]), np.array([7.0, 8.0])
+
+    def fake(path):
+        for st in (6, 12, 18):  # AIFS: 6-hour amounts in kg m-2
+            yield {"shortName": "tp", "level": 0, "typeOfLevel": "surface", "step": st, "endStep": st, "startStep": st - 6, "units": "kg m**-2"}, la, lo, np.full((2, 2), 2.0)
+
+    monkeypatch.setattr(ecmwf_maps, "grib_messages", fake)
+    f, _, _ = ecmwf_maps.read_fields("x", box=(0, 20, 40, 50))
+    assert [round(float(f[("tp", 0, s)][0, 0]), 4) for s in (6, 12, 18)] == [0.002, 0.004, 0.006]

@@ -494,6 +494,7 @@ T = [
     ("Alpes et Préalpes", "Alps and Prealps", "Alpen und Voralpen", "Alpi e Prealpi"),
     ("Plateau alémanique et Nord", "German-speaking Plateau and North", "Deutschschweizer Mittelland und Norden", "Altopiano germanofono e Nord"),
     ("Grisons et Tessin", "Graubünden and Ticino", "Graubünden und Tessin", "Grigioni e Ticino"),
+    ("gris : pas de normale de station, écart seul", "grey: no station normal, departure only", "grau: keine Stationsnorm, nur Abweichung", "grigio: nessuna norma di stazione, solo lo scarto"),
     # names coming from the data
     ("Pression au niveau de la mer et courant-jet à 250 hPa", "Sea-level pressure and jet stream at 250 hPa", "Bodendruck und Jetstream auf 250 hPa", "Pressione al livello del mare e corrente a getto a 250 hPa"),
     ("Géopotentiel à 500 hPa et température à 850 hPa", "500 hPa geopotential and 850 hPa temperature", "Geopotenzial auf 500 hPa und Temperatur auf 850 hPa", "Geopotenziale a 500 hPa e temperatura a 850 hPa"),

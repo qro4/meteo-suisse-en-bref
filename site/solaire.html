@@ -191,6 +191,11 @@ const fmt = (o) => new Intl.DateTimeFormat(LOC, Object.assign({ timeZone: TZ }, 
 const fDay = fmt({ weekday: 'short', day: 'numeric' }), fHM = fmt({ hour: '2-digit', minute: '2-digit' }), fTip = fmt({ weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), fLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
 const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourCH = (t) => parseInt(fmt({ hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)), 10);
+// Swiss midnight (ms) of a day key YYYY-MM-DD, whatever the browser's own time zone
+const ZP = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Zurich', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+// offset of Swiss time from UTC (ms) at instant t
+const zOff = (t) => { const p = {}; for (const x of ZP.formatToParts(new Date(t))) p[x.type] = x.value; return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(t / 6e4) * 6e4; };
+const zMid = (k) => { const d = Date.parse(k + 'T00:00:00Z'); return d - zOff(d); };
 const num = (v, nd = 1, sign = false) => { if (v == null || isNaN(v)) return '–'; let t = Number(v).toFixed(nd); if (/^-0[.,]?0*$/.test(t)) t = t.slice(1); return (sign && +t > 0 ? '+' : '') + t.replace('.', ',').replace('-', '−'); };
 const mean = (a) => { const f = a.filter((v) => v != null && !isNaN(v)); return f.length ? f.reduce((x, y) => x + y, 0) / f.length : null; };
 const sum = (a) => a.reduce((x, y) => x + (y || 0), 0);
@@ -347,7 +352,7 @@ fig('sProd', (sv, W, H) => {
   $('prodChips').innerHTML = avail.map((k) => `<button data-m="${k}" aria-pressed="${on[k]}"><i style="background:${srcCol(k)}"></i>${esc(srcName(k))}</button>`).join('');
   const k_ = C(), vis = avail.filter((k) => on[k]);
   if (!vis.length) { sv.innerHTML = ''; return; }
-  const t0 = new Date(today + 'T00:00:00').getTime(), t1 = t0 + nDays * 864e5;
+  const t0 = zMid(today), t1 = t0 + nDays * 864e5;
   const S_ = Object.fromEntries(vis.map((k) => [k, series(k).filter((r) => r.t >= t0 && r.t <= t1)]));
   const ref = series(best || vis[0]).filter((r) => r.t >= t0 && r.t <= t1);
   const ymax = Math.max(0.5, ...ref.map((r) => r.clear || 0), ...vis.flatMap((k) => S_[k].map((r) => r.kwh || 0))) * 1.1;
@@ -506,7 +511,7 @@ fig('sBat', (sv, W, H_) => {
   g += `<path d="${path(xs, d.map((r) => y(r.p)))}L${xs[xs.length - 1]},${y(0)}L${xs[0]},${y(0)}Z" fill="#f2b705" fill-opacity=".35"/><path d="${path(xs, d.map((r) => y(r.p)))}" fill="none" stroke="#d99a00" stroke-width="2"/>`;
   g += `<path d="${path(xs, d.map((r) => y(r.c)))}" fill="none" stroke="${k_.ink}" stroke-width="1.6"/>`;
   if (cap) { const ys = lin(0, cap, H_ - m.b, m.t); g += `<path d="${path(xs, d.map((r) => ys(r.soc)))}" fill="none" stroke="${k_.blue}" stroke-width="2" stroke-dasharray="5 3"/><text x="${W - m.r + 4}" y="${m.t + 10}">${num(cap, 0)} kWh</text><text x="${W - m.r + 4}" y="${H_ - m.b}">0</text>`; }
-  for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+  for (let t = zMid(dayKey.format(new Date(t0))) + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
   g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh par heure : production (jaune), consommation (noir)${cap ? ', charge de la batterie (bleu)' : ''}</text>`;
   sv.innerHTML = g;
   hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(xs, px), r = d[i]; return { x: xs[i], y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fTip.format(new Date(r.t - 1800e3)))}</span>Production : <b style="font-size:13px">${num(r.p, 2)}</b> kWh<br>Consommation : ${num(r.c, 2)} kWh<br>Injecté : ${num(r.inj, 2)} · acheté : ${num(r.buy, 2)}${cap ? `<br>Batterie : ${num(r.soc, 1)} kWh (${num(r.soc / cap * 100, 0)} %)` : ''}<br>Conseil : ${esc(r.act)}` }; });
@@ -517,7 +522,7 @@ fig('sPrice', (sv, W, H_) => {
   const m = { l: 48, r: 12, t: 12, b: 26 }, x = lin(t0, t1, m.l, W - m.r), y = lin(lo, hi, H_ - m.b, m.t), xs = d.map((r) => x(r.t));
   let g = '';
   for (const v of nice(lo, hi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 2)}</text>`;
-  for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+  for (let t = zMid(dayKey.format(new Date(t0))) + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
   const seg = (key, est, col, w) => { const a = d.map((r) => (r[est] ? null : y(r[key]))), b2 = d.map((r, i) => (r[est] || (d[i + 1] && d[i + 1][est]) || (d[i - 1] && d[i - 1][est]) ? y(r[key]) : null)); return `<path d="${path(xs, b2)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-dasharray="4 3"/><path d="${path(xs, a)}" fill="none" stroke="${col}" stroke-width="${w}"/>`; };
   g += seg('b', 'bEst', k_.red, 2.2) + seg('s', 'sEst', '#1f8a5b', 2);
   g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">${esc(CUR)} par kWh · rouge : achat, vert : reprise du surplus · pointillé : estimé</text>`;
@@ -631,7 +636,7 @@ async function parseConsFile(file) {
     const head = lines.slice(0, 30).join('\n'), sep = [';', '\t', ','].map((c) => [c, head.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
     rows = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, '')));
   }
-  const offset = (y, mo, d, h, mi) => { const u = Date.UTC(y, mo - 1, d, h, mi); return u - (new Date(new Date(u).toLocaleString('en-US', { timeZone: TZ })).getTime() - u); };
+  const offset = (y, mo, d, h, mi) => { const u = Date.UTC(y, mo - 1, d, h, mi); return u - zOff(u - zOff(u)); };
   const pDate = (v) => {
     if (v instanceof Date) return offset(v.getFullYear(), v.getMonth() + 1, v.getDate(), v.getHours(), v.getMinutes());
     if (typeof v === 'number' && v > 20000 && v < 80000) { const u = Math.round((v - 25569) * 864e5 / 6e4) * 6e4, d = new Date(u); return offset(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()); }
@@ -766,7 +771,7 @@ function wChart(id, v, unit, nd, bars) {
     const m = { l: 36, r: 8, t: 8, b: 24 }, x = lin(t0, t1, m.l, W - m.r), y = lin(lo, hi, H_ - m.b, m.t);
     let g = '';
     for (const t of nice(lo, hi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 5}" y="${y(t) + 4}" text-anchor="end">${num(t, 0)}</text>`;
-    for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t + 432e5)}" y="${H_ - 7}" text-anchor="middle">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+    for (let t = zMid(dayKey.format(new Date(t0))) + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t + 432e5)}" y="${H_ - 7}" text-anchor="middle">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
     for (const [k, s] of ss) {
       const xs = s.t.map(x), ys = s.v.map((q, i) => (q == null || s.t[i] < t0 || s.t[i] > t1 ? null : y(q)));
       if (bars) { const bw = Math.max(1.5, (x(t0 + s.step * 3600e3) - x(t0)) * (s.step > 1 ? 0.25 : 0.7)); const off = ss.findIndex((z) => z[0] === k) * bw * (s.step > 1 ? 1 : 0); s.v.forEach((q, i) => { if (q == null || q <= 0 || s.t[i] < t0 || s.t[i] > t1) return; const h = q / s.step; g += `<rect x="${xs[i] - bw + off - (s.step > 1 ? (x(t0 + s.step * 1800e3) - x(t0)) : 0)}" y="${y(h)}" width="${bw}" height="${y(0) - y(h)}" fill="${srcCol(k)}" fill-opacity=".7"/>`; }); }

@@ -2,12 +2,27 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
 from geo import CITIES, GEO, PLACES, REGION_GROUPS, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN  # noqa: E402
+
+
+NAIVE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$")
+
+
+def utc_stamps(obj):
+    """Times without a zone are UTC (ECMWF, older caches): say so, or browsers read them in their own local time."""
+    if isinstance(obj, dict):
+        return {k: utc_stamps(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [utc_stamps(v) for v in obj]
+    if isinstance(obj, str) and NAIVE.match(obj):
+        return obj.replace(" ", "T") + "Z"
+    return obj
 
 
 def safe(obj) -> str:
@@ -25,7 +40,7 @@ def build(data_dir: Path, out_dir: Path) -> Path:
     for tag in ("/*__DATA__*/null", "/*__GEO__*/null", "/*__I18N__*/null"):
         if tag not in html:
             raise SystemExit(f"placeholder {tag} missing")
-    html = html.replace("/*__DATA__*/null", safe(brief)).replace("/*__GEO__*/null", safe(geo)).replace("/*__I18N__*/null", safe(i18n))
+    html = html.replace("/*__DATA__*/null", safe(utc_stamps(brief))).replace("/*__GEO__*/null", safe(geo)).replace("/*__I18N__*/null", safe(i18n))
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / "index.html"
     out.write_text(html)
@@ -41,7 +56,7 @@ def build_solar(data_dir: Path, out_dir: Path, main_html: str) -> Path | None:
     tpl = (ROOT / "site" / "solaire.html").read_text()
     a = main_html.index("<style>") + len("<style>")
     style = main_html[a:main_html.index("</style>", a)]
-    html = tpl.replace("/*__STYLE__*/", style).replace("/*__SOLAR__*/null", safe(sol)).replace("/*__GEO__*/null", safe({"places": [list(s[:5]) for s in PLACES]}))
+    html = tpl.replace("/*__STYLE__*/", style).replace("/*__SOLAR__*/null", safe(utc_stamps(sol))).replace("/*__GEO__*/null", safe({"places": [list(s[:5]) for s in PLACES]}))
     d = out_dir / "solaire"
     d.mkdir(parents=True, exist_ok=True)
     (d / "index.html").write_text(html)

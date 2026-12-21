@@ -425,6 +425,11 @@ const fmt = (o) => new Intl.DateTimeFormat(LOC, Object.assign({ timeZone: TZ }, 
 const fDay = fmt({ weekday: 'short', day: 'numeric' }), fDate = fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), fDM = fmt({ day: 'numeric', month: 'short' }), fHM = fmt({ hour: '2-digit', minute: '2-digit' }), fDH = fmt({ weekday: 'short', day: 'numeric', hour: '2-digit' });
 const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hourCH = (t) => parseInt(fmt({ hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)), 10);
+// Swiss midnight (ms) of a day key YYYY-MM-DD, whatever the browser's own time zone
+const ZP = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Zurich', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+// offset of Swiss time from UTC (ms) at instant t
+const zOff = (t) => { const p = {}; for (const x of ZP.formatToParts(new Date(t))) p[x.type] = x.value; return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute) - Math.floor(t / 6e4) * 6e4; };
+const zMid = (k) => { const d = Date.parse(k + 'T00:00:00Z'); return d - zOff(d); };
 const num = (v, nd = 1, sign = false) => { if (v == null || isNaN(v)) return '–'; let t = Number(v).toFixed(nd); if (/^-0[.,]?0*$/.test(t)) t = t.slice(1); return (sign && +t > 0 ? '+' : '') + t.replace('.', DEC).replace('-', '−'); };
 const mean = (a) => { const b = a.filter((x) => x != null && !isNaN(x)); return b.length ? b.reduce((s, x) => s + x, 0) / b.length : null; };
 const sum = (a) => a.reduce((s, x) => s + (x || 0), 0);
@@ -595,7 +600,7 @@ function sunElev(lat, lon, t) {
 }
 const catFrom = (rr, cc, T) => { if (rr != null && rr >= 0.3) return T != null && T <= 0.5 ? 'snow' : T != null && T <= 2 ? 'sleet' : 'rain'; if (cc == null) return rr == null ? 'none' : 'part'; return cc < 25 ? 'sun' : cc < 70 ? 'part' : 'cloud'; };
 // local midnight (ms) of a day key YYYY-MM-DD in Swiss time
-const midnight = (k) => { const d = new Date(k + 'T00:00:00Z'); return d.getTime() - (new Date(d.toLocaleString('en-US', { timeZone: TZ })).getTime() - d.getTime()); };
+const midnight = zMid;
 // eight 3-hour symbols for one day: [{c, night, rr}] or null where nothing is known
 function slots3(src, a, day) {
   const t0 = midnight(day), st = ST[a], out = [];
@@ -1005,7 +1010,9 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
   const SE = B.seasonal && !B.seasonal.error ? B.seasonal : null;
   const MOF = [...Array(12)].map((_, i) => fmt({ month: 'short' }).format(new Date(Date.UTC(2027, i, 15))));
   let v = 'T';
-  const tCol = (x) => anomCol(x == null ? null : x * 2.5);
+  // absolute temperature, -5 to 25 °C
+  const TST = [[-5, '#2c5aa0'], [0, '#8fb8de'], [5, '#d3eaf4'], [10, '#f5efc0'], [15, '#f9c96b'], [20, '#ef8a3e'], [25, '#c8371d']];
+  const rawCol = (t) => { if (t == null) return 'var(--soft)'; const v = Math.max(-5, Math.min(25, t)); let k = 0; while (k < TST.length - 2 && v > TST[k + 1][0]) k++; const f = (v - TST[k][0]) / (TST[k + 1][0] - TST[k][0]); return `color-mix(in srgb, ${TST[k + 1][1]} ${Math.round(f * 100)}%, ${TST[k][1]})`; };
   // regional 1991-2020 monthly normal: mean of the region's MeteoSwiss stations
   const seasNorm = (r, v, mo) => { const st = ((SE && SE.stations) || {})[r] || []; return mean(st.map((a) => KEY[a] && KEY[a].mnorm && KEY[a].mnorm[v] ? KEY[a].mnorm[v][mo - 1] : null)); };
   const pCol = (x) => { if (x == null) return 'transparent'; const a = Math.max(-1, Math.min(1, x / 40)); return a >= 0 ? `color-mix(in srgb, #1f8a5b ${Math.round(a * 80)}%, var(--bg))` : `color-mix(in srgb, #a0642a ${Math.round(-a * 80)}%, var(--bg))`; };
@@ -1015,13 +1022,14 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
     $('seasGrid').style.gridTemplateColumns = `10em repeat(${ms.length},minmax(62px,1fr))`;
     $('seasGrid').innerHTML = '<div class="h"></div>' + ms.map((m) => `<div class="h">${esc(MOF[+m.slice(5, 7) - 1])} ${m.slice(2, 4)}</div>`).join('') +
       Object.entries(SE.regions).map(([r, q]) => `<div class="n">${esc(L(r))}</div>` + ms.map((m, i) => {
-        const x = q[v] ? q[v][i] : null, above = q[v + '_above'] ? q[v + '_above'][i] : null, bg = v === 'T' ? tCol(x) : pCol(x), dark = v === 'T' ? Math.abs(x) > 1.6 : Math.abs(x) > 30;
+        const x = q[v] ? q[v][i] : null, above = q[v + '_above'] ? q[v + '_above'][i] : null;
         const nm = seasNorm(r, v, +m.slice(5, 7)), raw = nm == null || x == null ? null : v === 'T' ? nm + x : Math.max(0, nm + x);
+        const bg = v === 'T' ? rawCol(raw) : pCol(x), dark = v === 'T' ? raw != null && (raw < -2 || raw > 21) : Math.abs(x) > 30;
         const anom = v === 'T' ? num(x, 1, true) + ' °C' : num(x, 0, true) + ' mm';
         const main = raw == null ? `<b>${anom}</b>` : `<b>${v === 'T' ? num(raw, 1) + ' °C' : num(raw, 0) + ' mm'}</b><span class="sub">(${anom})</span>`;
         return `<div style="background:${bg};color:${dark ? 'var(--bg)' : 'var(--ink)'}" title="${esc(nm == null ? '' : LT`normale 1991–2020 : ${v === 'T' ? num(nm, 1) + ' °C' : num(nm, 0) + ' mm'}`)}">${main}${above != null ? `<span class="sub">${num(above, 0)} % ${v === 'T' ? L('plus chaud') : L('plus humide')}</span>` : ''}</div>`;
       }).join('')).join('');
-    $('legSeas').innerHTML = v === 'T' ? [-1.5, -0.5, 0.5, 1.5].map((x) => `<span><i style="background:${tCol(x)}"></i>${num(x, 1, true)} °C</span>`).join('') : [-40, -15, 15, 40].map((x) => `<span><i style="background:${pCol(x)}"></i>${num(x, 0, true)} mm</span>`).join('');
+    $('legSeas').innerHTML = v === 'T' ? TST.map(([t]) => `<span><i style="background:${rawCol(t)}"></i>${num(t, 0)} °C</span>`).join('') + `<span class="note">${esc(L('gris : pas de normale de station, écart seul'))}</span>` : [-40, -15, 15, 40].map((x) => `<span><i style="background:${pCol(x)}"></i>${num(x, 0, true)} mm</span>`).join('');
   };
   if (SE) {
     const d0 = new Date(SE.init + (SE.init.length <= 7 ? '-01' : '') + 'T00:00:00Z');
@@ -1082,7 +1090,7 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
     chipsPv();
     const k = C(), on = avail.filter(([id]) => pvOn[id] && pvOf(id, pvCity));
     if (!on.length) { sv.innerHTML = ''; return; }
-    const m = { l: 40, r: 12, t: 10, b: 24 }, t0 = new Date(today + 'T00:00:00').getTime(), t1 = t0 + 3 * 864e5, x = lin(t0, t1, m.l, W - m.r), y = lin(0, 1, H - m.b, m.t);
+    const m = { l: 40, r: 12, t: 10, b: 24 }, t0 = zMid(today), t1 = t0 + 3 * 864e5, x = lin(t0, t1, m.l, W - m.r), y = lin(0, 1, H - m.b, m.t);
     let g = '';
     for (const v of [0, 0.25, 0.5, 0.75, 1]) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 2)}</text>`;
     for (let t = t0; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(t + 432e5)}" y="${H - 6}" text-anchor="middle">${esc(fmt({ weekday: 'long', day: 'numeric' }).format(new Date(t + 432e5)))}</text>`;
@@ -1177,7 +1185,7 @@ const NC = B.nowcast && !B.nowcast.error ? B.nowcast : null;
     $('cxSrc').onchange = () => { st.src = $('cxSrc').value; compute(); };
     for (const id of ['cxArea', 'cxEff', 'cxTilt', 'cxAz']) $(id).oninput = compute;
     fig('sCx', (sv, W, H) => {
-      const k = C(), today = new Date(dayKey.format(new Date()) + 'T00:00:00').getTime(), t0 = today, t1 = today + 3 * 864e5;
+      const k = C(), today = zMid(dayKey.format(new Date())), t0 = today, t1 = today + 3 * 864e5;
       const vis = rows.filter((r) => r.tm >= t0 && r.tm <= t1); if (!vis.length) { sv.innerHTML = ''; return; }
       const m = { l: 46, r: 12, t: 10, b: 24 }, ymax = Math.max(0.5, ...vis.map((r) => r.kw || 0)) * 1.15, x = lin(t0, t1, m.l, W - m.r), y = lin(0, ymax, H - m.b, m.t);
       let g = '';
@@ -1403,8 +1411,8 @@ if (CL) {
 {
   const PLAIN = ['GVE', 'NEU', 'FRI', 'PAY'].filter((a) => LF[a]), MTN = ['CRM', 'LKB'].filter((a) => LF[a]), VS = ['SIO'].filter((a) => LF[a]);
   if (PLAIN.length) {
-    const now = Date.now(), hNow = hourCH(now), day0 = new Date(dayKey.format(new Date(now)) + 'T00:00:00');
-    const at = (dayOff, h) => { const d = new Date(day0.getTime() + dayOff * 864e5 + h * 3.6e6); return d.getTime() - (new Date(d.toLocaleString('en-US', { timeZone: TZ })).getTime() - d.getTime()); };
+    const now = Date.now(), hNow = hourCH(now), day0 = new Date(zMid(dayKey.format(new Date(now))));
+    const at = (dayOff, h) => zMid(dayKey.format(new Date(day0.getTime() + dayOff * 864e5 + 432e5))) + h * 3.6e6;
     const r100 = (v) => Math.round(v / 100) * 100, rng = (a, b, u) => (Math.round(a) === Math.round(b) ? `${num(a, 0)}${u}` : `${num(a, 0)} ${L('à')} ${num(b, 0)}${u}`);
     const tomorrow = fmt({ weekday: 'long' }).format(new Date(now + 864e5));
     const periods = hNow < 15

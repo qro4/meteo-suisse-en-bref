@@ -175,6 +175,8 @@ def verify(cache: Path) -> dict:
     fc, ob = _read(cache / FC, []), _read(cache / OBS, [])
     if fc.empty or ob.empty:
         return {}
+    if "rr" in fc:  # AIFS amounts were archived 1000 times too large before 22 December 2026
+        fc.loc[fc["rr"] > 400, "rr"] = np.nan
     m = fc.merge(ob, on=["a", "day"], suffixes=("", "_o"))
     if m.empty:
         return {}

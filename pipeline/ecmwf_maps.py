@@ -59,6 +59,7 @@ PRODUCTS = {
 }
 MODELS = {"ifs": ("ifs", "IFS (ECMWF)"), "aifs": ("aifs-single", "AIFS Single (ECMWF, IA)")}
 SFC = ["msl", "2t", "tp", "10u", "10v"]
+ACCUMULATED = ("tp", "ssrd")
 SFC_OPTIONAL = ["tcc", "ssrd", "2d", "sp"]  # requested separately: a model without one of them must not fail
 MAP_LEVELS = [250, 500, 700, 850, 925, 1000]
 PROFILE_LEVELS = [100, 150, 200, 300, 400, 600]  # added to MAP_LEVELS for the Payerne profile (IFS only)
@@ -113,7 +114,7 @@ def _grib_messages(path: str):
     ("'GribData' object is not iterable" with 1.2.5), ecCodes has not."""
     import eccodes
 
-    keys = ("shortName", "level", "typeOfLevel", "step", "endStep", "number", "fcmonth", "dataDate", "dataTime")
+    keys = ("shortName", "level", "typeOfLevel", "step", "endStep", "startStep", "units", "number", "fcmonth", "dataDate", "dataTime")
     with open(path, "rb") as fh:
         while True:
             h = eccodes.codes_grib_new_from_file(fh)
@@ -142,7 +143,7 @@ def _grib_messages(path: str):
 
 def read_fields(path: str, box=BOX):
     """{(shortName, level, step): 2D array} cropped to box, plus lat/lon 1D axes (lat descending, lon ascending in -180..180)."""
-    out, lat, lon, sel = {}, None, None, None
+    out, lat, lon, sel, intervals = {}, None, None, None, {}
     for md, la1, lo1, v in grib_messages(path):
         if sel is None or len(la1) != sel[2] or len(lo1) != sel[3]:
             lo1 = np.where(lo1 > 180, lo1 - 360, lo1)
@@ -157,9 +158,25 @@ def read_fields(path: str, box=BOX):
         except (TypeError, ValueError):
             step = int(str(step).split("-")[-1])
         lev = int(md["level"] or 0) if md["typeOfLevel"] in ("isobaricInhPa", "soilLayer", "depthBelowLandLayer") else 0
-        out[(md["shortName"], lev, step)] = v[np.ix_(sel[0], sel[1])].astype("float32")
+        arr = v[np.ix_(sel[0], sel[1])].astype("float32")
+        name = md["shortName"]
+        if name == "tp" and str(md.get("units") or "").replace(" ", "") in ("kgm**-2", "kgm-2", "mm"):
+            arr = arr / 1000.0  # AIFS gives precipitation in kg m-2 (mm); everything downstream expects metres like IFS
+        out[(name, lev, step)] = arr
+        try:
+            start = int(md.get("startStep") or 0)
+        except (TypeError, ValueError):
+            start = 0
+        if name in ACCUMULATED and 0 < start < step:
+            intervals.setdefault((name, lev), set()).add(step)
     if not out:
         raise RuntimeError(f"no GRIB message in {os.path.basename(path)}")
+    # AIFS accumulates over each output interval (e.g. 6-12 h), IFS since the start: turn intervals into running totals
+    for (name, lev), ends in intervals.items():
+        run = None
+        for st in sorted(k[2] for k in out if k[0] == name and k[1] == lev):
+            run = out[(name, lev, st)] if run is None else run + out[(name, lev, st)]
+            out[(name, lev, st)] = run
     return out, lat, lon
 
 
@@ -189,6 +206,8 @@ def fetch_model(key: str, steps: list[int], tmp: str):
         except Exception as e:
             print(f"ecmwf {key}: no upper levels for the profile ({type(e).__name__}: {str(e)[:120]})")
     ref = res.datetime if hasattr(res, "datetime") else None
+    if ref is not None and getattr(ref, "tzinfo", None) is None:
+        ref = ref.replace(tzinfo=timezone.utc)  # ECMWF run times are UTC; without a zone browsers read local time
     return a, lat, lon, ref, missing
 
 
@@ -458,8 +477,8 @@ def solar_maps(fields, lat, lon, ref, points: dict) -> dict:
     ext = (WIN[0], WIN[1], WIN[2], WIN[3])
     tz = "Europe/Zurich"
     today = pd.Timestamp.now(tz=tz).normalize()
-    levels = [0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8]
-    colors = ["#3b3f46", "#5a5e66", "#7d7f73", "#a39a6a", "#c9b45a", "#e6c840", "#f2b705", "#f29a05", "#e8762a"]
+    levels = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8]  # from 0, so dull winter days are coloured too, never white
+    colors = ["#24272c", "#2f3238", "#3b3f46", "#5a5e66", "#7d7f73", "#a39a6a", "#c9b45a", "#e6c840", "#f2b705", "#f29a05", "#e8762a"]
     days = []
     for d in range(3):
         d0 = today + pd.Timedelta(days=d)
