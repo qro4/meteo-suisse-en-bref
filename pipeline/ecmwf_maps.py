@@ -565,6 +565,7 @@ def soil(tmp: str) -> dict:
 
 # ---------------------------------------------------------------- run
 def run(site_dir: Path) -> dict:
+    site_dir = Path(site_dir)  # arrives as text when run through isolated.run
     out = {"products": PRODUCTS, "models": {}, "points": {}, "box": list(BOX), "aspect": ASPECT,
            "scales": {p: {"levels": SCALES[p]["levels"], "colors": scale_colors(p), "unit": SCALES[p]["unit"]} for p in SCALES}}
     with tempfile.TemporaryDirectory() as tmp:
@@ -577,7 +578,13 @@ def run(site_dir: Path) -> dict:
                 continue
             frames = {}
             for prod in PRODUCTS:
-                ok = [s for s in MAP_STEPS if render(f, lat, lon, s, prod, site_dir / "maps" / key / f"{prod}_{s:03d}.png")]
+                ok = []
+                for s in MAP_STEPS:
+                    try:
+                        if render(f, lat, lon, s, prod, site_dir / "maps" / key / f"{prod}_{s:03d}.png"):
+                            ok.append(s)
+                    except Exception as e:  # one bad frame must not take the model, the points and the soil with it
+                        print(f"ecmwf {key} {prod} +{s} h: {type(e).__name__}: {e}")
                 frames[prod] = ok
             out["models"][key] = {"name": label, "ref": ref.isoformat() if ref else None, "frames": frames, "missing": missing}
             try:
@@ -588,11 +595,15 @@ def run(site_dir: Path) -> dict:
             except Exception as e:
                 print(f"ecmwf {key} hover values: {e}")
             print(f"ecmwf {key}: {len(f)} fields, frames " + ", ".join(f"{p}={len(v)}" for p, v in frames.items()) + (f", missing {missing}" if missing else ""))
-            out["points"][key] = point_series(f, lat, lon, ref, PT_STEPS)
+            try:
+                out["points"][key] = point_series(f, lat, lon, ref, PT_STEPS)
+            except Exception as e:
+                print(f"ecmwf {key} points: {type(e).__name__}: {e}")
+                out["points"][key] = {}
             if key == "ifs":
                 for name, fn in (("inversion", lambda: inversion_series(f, lat, lon, ref, [s for s in MAP_STEPS if s <= 72])),
                                  ("profile", lambda: profile_payerne(f, lat, lon, ref)),
-                                 ("solar", lambda: solar_maps(f, lat, lon, ref, out["points"]["ifs"]))):
+                                 ("solar", lambda: solar_maps(f, lat, lon, ref, out["points"].get("ifs", {})))):
                     try:
                         out[name] = fn()
                     except Exception as e:

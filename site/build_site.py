@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "pipeline"))
-from geo import CITIES, GEO, PLACES, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN  # noqa: E402
+from geo import CITIES, GEO, PLACES, REGION_GROUPS, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN  # noqa: E402
 
 
 def safe(obj) -> str:
@@ -17,7 +17,7 @@ def safe(obj) -> str:
 
 def build(data_dir: Path, out_dir: Path) -> Path:
     brief = json.loads((data_dir / "brief.json").read_text())
-    geo = {"borders": GEO["borders"], "lakes": GEO["lakes"], "stations": [list(s) for s in STATIONS], "places": [list(s[:5]) for s in PLACES], "cities": CITIES, "win": list(WIN),
+    geo = {"borders": GEO["borders"], "lakes": GEO["lakes"], "stations": [list(s) for s in STATIONS], "places": [list(s[:5]) for s in PLACES], "cities": CITIES, "regions": REGION_GROUPS, "symbols": json.loads((ROOT / "geo" / "symbols_fr.json").read_text()), "win": list(WIN),
            "precip_levels": PRECIP_LEVELS, "precip_colors": PRECIP_COLORS, "prob_levels": PROB_LEVELS, "prob_colors": PROB_COLORS}
     html = (ROOT / "site" / "template.html").read_text()
     i18n_path = ROOT / "site" / "i18n.json"

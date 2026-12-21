@@ -41,7 +41,33 @@ PLACES = [
     ("DOM", "Domdidier", 46.866, 7.006, 442, 1564),
     ("LKB", "Leukerbad", 46.379, 7.627, 1411, 3954),
     ("CRM", "Crans-Montana", 46.311, 7.480, 1500, 3963),
+    # more localities for the regional tables (local forecasts only)
+    ("LSN", "Lausanne", 46.520, 6.633, 495, 1003), ("NYO", "Nyon", 46.383, 6.239, 410, 1260),
+    ("MOR", "Morges", 46.511, 6.498, 375, 1110), ("VEV", "Vevey", 46.463, 6.843, 385, 1800),
+    ("MTX", "Montreux", 46.433, 6.911, 395, 1820), ("AIG", "Aigle", 46.318, 6.968, 417, 1860),
+    ("YVE", "Yverdon-les-Bains", 46.778, 6.641, 435, 1400), ("BUL", "Bulle", 46.619, 7.057, 770, 1630),
+    ("CDF", "La Chaux-de-Fonds", 47.104, 6.826, 1000, 2300), ("DEL", "Delémont", 47.365, 7.344, 435, 2800),
+    ("BIE", "Bienne", 47.137, 7.247, 435, 2502), ("SEN", "Le Sentier", 46.607, 6.231, 1020, 1347),
+    ("MAR", "Martigny", 46.103, 7.072, 470, 1920), ("MTH", "Monthey", 46.255, 6.954, 420, 1870),
+    ("SIE", "Sierre", 46.292, 7.535, 535, 3960), ("VSP", "Viège", 46.294, 7.881, 650, 3930),
+    ("ZER", "Zermatt", 46.020, 7.749, 1610, 3920), ("VER", "Verbier", 46.096, 7.228, 1500, 1936),
+    ("CDX", "Château-d'Œx", 46.475, 7.130, 960, 1660), ("GST", "Gstaad", 46.475, 7.286, 1050, 3780),
+    ("THU", "Thoune", 46.758, 7.628, 560, 3600), ("INT", "Interlaken", 46.686, 7.863, 570, 3800),
+    ("SOL", "Soleure", 47.208, 7.537, 435, 4500), ("AAR", "Aarau", 47.392, 8.044, 385, 5000),
+    ("WIN", "Winterthour", 47.500, 8.724, 440, 8400), ("STG", "Saint-Gall", 47.424, 9.377, 670, 9000),
+    ("SHA", "Schaffhouse", 47.697, 8.634, 405, 8200), ("SMZ", "Saint-Moritz", 46.498, 9.839, 1820, 7500),
+    ("BEL", "Bellinzone", 46.195, 9.024, 240, 6500),
 ]
+# Regions of the forecast table's second tab: the localities of each region, west to east
+REGION_GROUPS = {
+    "Arc lémanique": ["GVE", "NYO", "MOR", "LSN", "VEV", "MTX", "AIG"],
+    "Nord vaudois et Fribourg": ["YVE", "PAY", "DOM", "FRI", "BUL"],
+    "Jura et Trois-Lacs": ["SEN", "NEU", "CDF", "BIE", "DEL"],
+    "Valais": ["MTH", "MAR", "VER", "SIO", "CRM", "SIE", "LKB", "VSP", "ZER"],
+    "Alpes et Préalpes": ["CDX", "GST", "THU", "INT", "JUN"],
+    "Plateau alémanique et Nord": ["BER", "SOL", "BAS", "AAR", "LUZ", "SMA", "WIN", "SHA", "STG", "SAE"],
+    "Grisons et Tessin": ["CHU", "DAV", "SAM", "SMZ", "OTL", "BEL", "LUG"],
+}
 # Forecast points, in the order of the page's tables
 CITIES = ["GVE", "PAY", "DOM", "NEU", "FRI", "BER", "BAS", "SMA", "LUZ", "SIO", "CRM", "LKB", "CHU", "LUG", "DAV"]
 

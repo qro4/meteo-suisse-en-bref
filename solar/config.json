@@ -16,7 +16,15 @@
   "battery_kw": 3,
   "battery_eff": 0.92,
   "price_buy": 0.3,
-  "price_sell": 0.1,
+  "price_sell": 0.10266,
   "currency": "CHF",
+  "tariff": "vario",
+  "sell_mode": "auto",
+  "go_bonus": [
+    0.02,
+    0.005
+  ],
+  "sell_min": 0.0,
+  "eur_chf": 0.94,
   "loss_threshold": 0.7
 }

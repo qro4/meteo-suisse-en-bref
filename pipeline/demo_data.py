@@ -21,7 +21,7 @@ from geo import CITIES, PLACES, point, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS
 from ogd import r1, save_json  # noqa: E402
 
 rng = np.random.default_rng(16)
-NOW = datetime(2026, 12, 16, 9, 0, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
 ALT = {s[0]: s[4] for s in STATIONS}
 SOUTH = {"LUG", "OTL"}
 
@@ -66,7 +66,9 @@ def key_stations():
                     "t30": [h.isoformat() for h in hours], "T30": T30, "th": [], "rrh": [],
                     "days": days, "Td": [r1(v) for v in Td], "Tx": [r1(v + amp / 2) for v in Td], "Tn": [r1(v - amp / 2) for v in Td],
                     "rr": [r1(v) for v in rr], "sun": [r1(v) for v in sun], "Tanom": [r1(v) for v in tanom],
-                    "rrnorm": r1(16 if ab not in SOUTH else 13), "sunnorm": r1(12 if fog else 30)})
+                    "rrnorm": r1(16 if ab not in SOUTH else 13), "sunnorm": r1(12 if fog else 30),
+                    "mnorm": {"T": [r1(9.8 - 0.0058 * (z - 400) - 9.5 * np.cos(2 * np.pi * (m - 0.6) / 12) + (1.5 if ab in SOUTH else 0)) for m in range(12)],
+                              "P": [r1((75 if ab not in SOUTH else 90) + 35 * np.sin(np.pi * m / 11), 0) for m in range(12)]}})
     return out
 
 
@@ -147,11 +149,23 @@ def local_forecast():
                           "tnu": r1(T[sl].min()), "rr": r1(r), "rru": r1(r), "rr10": r1(r * 0.3), "rr90": r1(r * 1.9 + 0.2 * d)})
         from local_forecast import add_pv as _lf_pv
 
+        lowc = np.array([95 if (fh_ < front and z < 1000 and not south) else 40 for fh_ in fh])
+        C = np.where(rr > 0.1, 100, np.where(lowc > 90, 98, np.where(sun > 20, 15, 55)))
+        sym3 = []
+        for k, h in enumerate(hrs):
+            if h.hour % 3:
+                sym3.append(None)
+                continue
+            r3, s3 = rr[max(0, k - 2):k + 1].sum(), sun[max(0, k - 2):k + 1].sum()
+            snow3 = zero[k] - 300 < z + 200
+            code = (19 if snow3 else 17) if r3 > 0.3 else 27 if lowc[k] > 90 else 1 if s3 > 60 else 2 if s3 > 0 else 4
+            sym3.append(code + (100 if not 8 <= h.hour <= 17 else 0))
+
         pts.append(_lf_pv({"a": ab, "t": [h.isoformat() for h in hrs], "T": [r1(v) for v in T], "T10": [r1(v - 1.28 * s) for v, s in zip(T, spread)],
                     "T90": [r1(v + 1.28 * s) for v, s in zip(T, spread)], "rr": [r1(v) for v in rr], "rr10": [r1(v * 0.2) for v in rr],
                     "rr90": [r1(v * 2.2 + (0.1 if f > 100 and f % 7 == 0 else 0)) for v, f in zip(rr, fh)], "gust": [r1(v, 0) for v in gust],
                     "gust90": [r1(v * 1.3, 0) for v in gust], "wind": [r1(v * 0.45, 0) for v in gust], "wdir": [r1(50 if f_ < front - 6 else 230 if f_ < front + 40 else 300, 0) for f_ in fh],
-                    "sun": [r1(v, 0) for v in sun], "zero": [r1(v, 0) for v in zero], "low": [r1(95 if (fh_ < front and z < 1000 and not south) else 40, 0) for fh_ in fh],
+                    "sun": [r1(v, 0) for v in sun], "zero": [r1(v, 0) for v in zero], "low": [r1(v, 0) for v in lowc], "C": [r1(v, 0) for v in C], "sym3": sym3,
                     "pop3": [r1(min(100, v * 120), 0) for v in rr], "daily": daily}))
     return {"run": t0.isoformat(), "points": pts}
 
@@ -444,7 +458,7 @@ def solar_demo_page(brief: dict) -> dict:
     import solar_app
     import solar_demo
 
-    w = solar_demo.weather()
+    w = solar_demo.weather(end=(pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=2)).strftime("%Y-%m-%d"))
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "solar" / "production").mkdir(parents=True)
@@ -457,6 +471,14 @@ def solar_demo_page(brief: dict) -> dict:
         finally:
             solar_app.weather_history = orig
     out["demo"] = True
+    # no network for the demo: made-up VARIO and market prices with the usual daily shape
+    now = pd.Timestamp.now(tz="UTC").floor("h")
+    hrs = pd.date_range(now - pd.Timedelta(days=7), now + pd.Timedelta(hours=36), freq="1h")
+    loc = hrs.tz_convert("Europe/Zurich").hour.values
+    vario = 0.27 + 0.06 * np.exp(-((loc - 8) / 2.0) ** 2) + 0.08 * np.exp(-((loc - 19) / 2.2) ** 2) - 0.07 * np.exp(-((loc - 13) / 3.0) ** 2) - 0.04 * ((loc < 6) | (loc >= 22))
+    spot = 0.09 + 0.05 * np.exp(-((loc - 19) / 2.5) ** 2) - 0.05 * np.exp(-((loc - 13) / 2.5) ** 2) + rng.normal(0, 0.005, len(hrs))
+    out["prices"]["vario"] = {"t": [x.isoformat() for x in hrs], "v": [round(float(v), 4) for v in vario], "published": now.isoformat()}
+    out["prices"]["spot"] = {"t": [x.isoformat() for x in hrs], "v": [round(float(v), 4) for v in spot]}
     return out
 
 

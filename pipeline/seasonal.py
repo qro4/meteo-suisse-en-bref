@@ -20,7 +20,7 @@ from ogd import _session, r1
 
 # a few points per region; the regional value is the mean of the points
 REGIONS = {
-    "Léman et Genève": [(46.25, 6.25), (46.45, 6.75)],
+    "Arc lémanique": [(46.25, 6.25), (46.45, 6.75)],
     "Jura": [(46.95, 6.75), (47.35, 7.30)],
     "Plateau": [(46.80, 7.15), (47.20, 8.20), (47.45, 9.00)],
     "Alpes du nord": [(46.65, 7.70), (46.85, 8.60), (46.95, 9.40)],
@@ -29,6 +29,10 @@ REGIONS = {
     "Grisons": [(46.65, 9.60), (46.60, 10.05)],
 }
 MONTHS = 6
+# MeteoSwiss stations whose 1991-2020 monthly normals turn the anomalies into absolute values on the page
+REGION_STATIONS = {"Arc lémanique": ["GVE"], "Jura": ["NEU"], "Plateau": ["PAY", "BER", "SMA", "LUZ"], "Alpes du nord": [],
+                   "Valais": ["SIO"], "Sud des Alpes": ["LUG", "OTL"], "Grisons": ["CHU", "DAV", "SAM"]}
+REFERENCE = "1993–2016"  # SEAS5 re-forecasts used for the model climate (Johnson et al. 2019)
 
 
 def init_dates(today: date | None = None) -> list[date]:
@@ -51,7 +55,7 @@ def days_in(ym: str) -> int:
 
 def summarise(per_region: dict[str, dict[str, list]], months: list[str], source: str, init: str) -> dict:
     """per_region[name] = {"T": [members x months] or [months], "P": ...}; P in mm/month."""
-    out = {"source": source, "init": init, "months": months, "regions": {}}
+    out = {"source": source, "init": init, "months": months, "regions": {}, "stations": REGION_STATIONS, "reference": REFERENCE}
     for name, v in per_region.items():
         row = {}
         for k in ("T", "P"):

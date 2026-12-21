@@ -23,6 +23,13 @@
 .shade{display:grid;gap:1px;font-size:11px}
 .shade div{height:18px;text-align:center;line-height:18px}
 .steps li{margin:6px 0}
+.btn.bl{border:2px solid var(--ink);background:var(--bg);color:var(--ink);font-weight:600}
+.btn.bf{border:2px solid var(--ink);background:var(--ink);color:var(--bg);font-weight:700}
+.pform{margin:12px 0 18px;padding:14px 16px;border:2px solid var(--ink)}
+.surf input,.surf select{font:inherit;font-size:15px;width:6.5em;padding:4px 6px;border:1px solid var(--ink);background:var(--bg);color:var(--ink)}
+.surf td{text-align:left}
+.plan td.a{font-size:12px;font-weight:700;white-space:nowrap}
+.plan td.est{font-style:italic;color:var(--mute)}
 code{background:var(--soft);padding:1px 5px;font-size:.92em}
 </style>
 </head>
@@ -33,8 +40,33 @@ code{background:var(--soft);padding:1px 5px;font-size:.92em}
   <p class="lede" id="lede">Chargement…</p>
   <div class="figs" id="figs"></div>
 </div></header>
-<nav class="nav" aria-label="Sections">  <a href="#prod">Production prévue</a><a href="#heures">Meilleures heures</a><a href="#batterie">Autoconsommation</a><a href="#argent">Bilan</a><a href="#meteo">Météo</a><a href="#modele">Le modèle</a><a href="#pertes">Pertes</a><a href="#donnees">Données</a></nav>
+<nav class="nav" aria-label="Sections"><a href="#profil">Profil</a><a href="#prod">Production prévue</a><a href="#heures">Meilleures heures</a><a href="#batterie">Autoconsommation</a><a href="#argent">Bilan</a><a href="#meteo">Météo</a><a href="#modele">Le modèle</a><a href="#pertes">Pertes</a><a href="#donnees">Données</a></nav>
 <main>
+
+<section class="band" id="profil"><div class="wrap">
+  <h2>Profil et installation</h2>
+  <p class="lead" id="pLead"></p>
+  <div class="ctrl"><label class="note" for="pSel">Profil</label><select id="pSel"></select><button class="btn bl" id="pNew">+ Nouveau profil</button><button class="btn bl" id="pEdit">Modifier</button><button class="btn bl" id="pDel">Supprimer</button></div>
+  <div class="panel pform" id="pForm" hidden>
+    <div class="calc" style="max-width:640px"><label>Nom du profil<input id="pName" maxlength="40"></label><label>Rendement des panneaux, %<input id="pEff" type="number" min="10" max="25" step="0.5" value="21"></label></div>
+    <h3>Surfaces de panneaux</h3>
+    <p class="note">Une ligne par pan de toit : surface ou puissance, pente et orientation. La puissance se déduit de la surface avec le rendement indiqué (21 % pour des panneaux récents).</p>
+    <div class="scroll"><table class="pvt surf" id="pSurf"></table></div>
+    <button class="btn bl" id="pAddS" style="margin-top:8px">+ Ajouter une surface</button>
+    <h3>Consommation de la maison</h3>
+    <div class="calc"><label>Consommation annuelle, kWh<input id="pCons" type="number" min="300" max="100000" step="100" value="4500"></label><label>Ou un fichier de consommation (CSV ou Excel)<input id="pFile" type="file" accept=".csv,.txt,.xlsx,.xls"></label></div>
+    <p class="note" id="pFileInfo">Le fichier reste dans ce navigateur : il sert à tirer le profil horaire de la maison (par mois, semaine ou week-end, et heure) et sa consommation annuelle.</p>
+    <div class="ctrl"><button class="btn bf" id="pSave">Enregistrer et calculer</button><button class="btn bl" id="pCancel">Annuler</button></div>
+  </div>
+  <div class="figs" id="pFigs"></div>
+  <h3>Sept jours passés, sept jours à venir</h3>
+  <div class="fig" style="min-height:280px"><svg id="sPast"></svg></div>
+  <p class="note" id="pPastNote"></p>
+  <h3>Sur une année</h3>
+  <div class="figs" id="pYearFigs"></div>
+  <div class="fig" style="min-height:240px"><svg id="sYear"></svg></div>
+  <p class="note" id="pYearNote"></p>
+</div></section>
 
 <section class="band" id="prod"><div class="wrap">
   <h2>Production prévue</h2>
@@ -48,7 +80,7 @@ code{background:var(--soft);padding:1px 5px;font-size:.92em}
 
 <section class="band" id="heures"><div class="wrap">
   <h2>Les meilleures heures pour consommer</h2>
-  <p class="lead">Les créneaux où la production dépasse le plus la consommation habituelle de la maison : le moment de lancer une machine, de charger la voiture ou de chauffer l'eau avec son propre courant.</p>
+  <p class="lead">Les créneaux les moins chers pour faire tourner un appareil : le surplus solaire prévu (compté au prix auquel il aurait été vendu) et, pour le reste, le courant du réseau au prix Groupe E de l'heure.</p>
   <div class="calc" style="max-width:640px">
     <label>Appareil<select id="hApp">
       <option value="2,0.8">Lave-linge ou lave-vaisselle (2 h, 0,8 kW)</option>
@@ -69,18 +101,26 @@ code{background:var(--soft);padding:1px 5px;font-size:.92em}
     <label>Batterie, kWh (0 = aucune)<input id="bCap" type="number" min="0" max="100" step="0.5"></label>
     <label>Puissance de la batterie, kW<input id="bPow" type="number" min="0.5" max="30" step="0.5"></label>
     <label>Rendement aller-retour, %<input id="bEff" type="number" min="60" max="100" step="1"></label>
+    <label>Stratégie de la batterie<select id="bStrat"><option value="prix">Selon les prix Groupe E</option><option value="simple">Simple : dès qu'il manque du courant</option></select></label>
   </div>
   <div class="figs" id="batFigs"></div>
   <div class="fig" style="min-height:300px"><svg id="sBat"></svg></div>
   <div class="scroll"><table class="pvt" id="batTab"></table></div>
   <p class="note" id="batNote"></p>
+  <h3>Prix de l'électricité, heure par heure</h3>
+  <div class="fig" style="min-height:240px"><svg id="sPrice"></svg></div>
+  <p class="note" id="priceNote"></p>
+  <h3>Que faire ces prochaines heures</h3>
+  <div class="scroll"><table class="pvt plan" id="planTab"></table></div>
 </div></section>
 
 <section class="band" id="argent"><div class="wrap">
   <h2>Bilan financier</h2>
-  <div class="calc" style="max-width:640px">
-    <label>Prix d'achat du courant, par kWh<input id="fBuy" type="number" min="0" max="2" step="0.01"></label>
-    <label>Prix de reprise du surplus, par kWh<input id="fSell" type="number" min="0" max="2" step="0.01"></label>
+  <div class="calc" style="grid-template-columns:repeat(auto-fit,minmax(230px,1fr))">
+    <label>Tarif d'achat<select id="fTar"><option value="vario">Groupe E VARIO (prix dynamique)</option><option value="fixe">Prix fixe</option></select></label>
+    <label>Prix d'achat fixe, par kWh<input id="fBuy" type="number" min="0" max="2" step="0.01"></label>
+    <label>Reprise du surplus<select id="fSellMode"><option value="auto">Groupe E : trimestriel en 2026, prix du marché dès 2027</option><option value="fixe">Prix fixe</option><option value="marche">Prix du marché (15 min)</option></select></label>
+    <label>Prix de reprise trimestriel ou fixe, par kWh<input id="fSell" type="number" min="0" max="2" step="0.001"></label>
   </div>
   <div class="figs" id="finFigs"></div>
   <h3>Ces derniers mois</h3>
@@ -181,6 +221,77 @@ function hover(sv, info) {
 const nearestIdx = (arr, v) => { let b = 0, d = Infinity; for (let i = 0; i < arr.length; i++) { const dd = Math.abs(arr[i] - v); if (dd < d) { d = dd; b = i; } } return b; };
 const cfg = S.config || {};
 const CUR = cfg.currency || 'CHF';
+
+// ---------------------------------------------------------------- solar model (same as pipeline/solar.py)
+const rad = Math.PI / 180;
+const sunAt = (tms, lat, lon) => {
+  const d = new Date(tms), y0 = Date.UTC(d.getUTCFullYear(), 0, 1), doy = Math.floor((tms - y0) / 864e5) + 1;
+  const hour = d.getUTCHours() + d.getUTCMinutes() / 60, g = 2 * Math.PI / 365 * (doy - 1 + (hour - 12) / 24);
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const eqt = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const ha = ((hour * 60 + eqt + 4 * lon) / 4 - 180) * rad, phi = lat * rad;
+  const cosz = Math.max(-1, Math.min(1, Math.sin(phi) * Math.sin(decl) + Math.cos(phi) * Math.cos(decl) * Math.cos(ha))), sinz = Math.sqrt(1 - cosz * cosz);
+  let caz = sinz > 1e-6 ? (Math.sin(phi) * cosz - Math.sin(decl)) / (Math.cos(phi) * sinz) : 0; caz = Math.max(-1, Math.min(1, caz));
+  let az = Math.acos(caz) / rad; az = ha > 0 ? (az + 180) % 360 : (540 - az) % 360;
+  return { cosz, sinz, az, doy };
+};
+// kWh per kWp in the hour around tms; tilt in degrees, az0 = panel azimuth from north (180 = south)
+const pvKw = (tms, ghi, temp, lat, lon, tilt, az0) => {
+  if (ghi == null) return null;
+  const { cosz, sinz, az, doy } = sunAt(tms, lat, lon); ghi = Math.max(0, ghi);
+  if (cosz <= 0.03) return 0;
+  const i0 = 1361 * (1 + 0.033 * Math.cos(2 * Math.PI * doy / 365)), kt = Math.min(1, ghi / Math.max(i0 * cosz, 1));
+  const fd = kt <= 0.22 ? 1 - 0.09 * kt : kt <= 0.8 ? 0.9511 - 0.1604 * kt + 4.388 * kt ** 2 - 16.638 * kt ** 3 + 12.336 * kt ** 4 : 0.165;
+  const dhi = ghi * fd, dni = (ghi - dhi) / Math.max(cosz, 0.03), b = tilt * rad;
+  const caoi = cosz * Math.cos(b) + sinz * Math.sin(b) * Math.cos((az - az0) * rad);
+  const poa = dni * Math.max(0, caoi) + dhi * (1 + Math.cos(b)) / 2 + ghi * 0.2 * (1 - Math.cos(b)) / 2;
+  const tc = (temp ?? 10) + poa * 25 / 800;
+  return Math.max(0, poa / 1000 * (1 - 0.0037 * (tc - 25)) * 0.86);
+};
+const csGhi = (tms, lat, lon) => { const { cosz } = sunAt(tms, lat, lon); return cosz > 0.02 ? 1098 * cosz * Math.exp(-0.057 / cosz) : 0; };
+const LAT = cfg.lat ?? 46.866, LON = cfg.lon ?? 7.006;
+// orientation names and azimuth from south (0 = south, -90 = east)
+const ORIENT = [['N', 180], ['NE', -135], ['E', -90], ['SE', -45], ['S', 0], ['SO', 45], ['O', 90], ['NO', 135]];
+const orientName = (az) => { const o = ORIENT.reduce((a, b) => (Math.abs(((b[1] - az + 540) % 360) - 180) < Math.abs(((a[1] - az + 540) % 360) - 180) ? b : a)); return o[0]; };
+// energy of a profile in the hour starting at tStart (kWh)
+const profKwh = (P, tStart, ghi, temp) => (ghi == null ? null : P.surfaces.reduce((a, q) => a + (pvKw(tStart + 18e5, ghi, temp, LAT, LON, q.tilt, 180 + q.az) || 0) * q.kwp, 0));
+
+// ---------------------------------------------------------------- profiles (kept in this browser)
+const loadProfiles = () => { try { return JSON.parse(store.get('sol.profiles') || '{}') || {}; } catch (e) { return {}; } };
+const PROFILES = loadProfiles();
+let PID = store.get('sol.active') || 'repo';
+if (PID !== 'repo' && !PROFILES[PID]) PID = 'repo';
+const REPO = (() => {
+  const ph = (S.model || {}).physics || {}, learned = S.model && S.model.kind === 'hourly';
+  // the learned effective power already includes the losses that pvKw applies (14 %)
+  return { name: cfg.name || 'Installation du dépôt', repo: true, surfaces: [{ kwp: learned ? (ph.kwp_eff || cfg.kwp || 10) / 0.86 : cfg.kwp || 10, tilt: learned ? ph.tilt : cfg.tilt ?? 30, az: learned ? ph.azimuth : cfg.azimuth ?? 0 }] };
+})();
+const PROF = PID === 'repo' ? REPO : PROFILES[PID];
+const kwpOf = (P) => P.surfaces.reduce((a, q) => a + (q.kwp || 0), 0);
+const SK = (k) => 'sol.' + (PID === 'repo' ? '' : PID + '.') + k;
+if (!PROF.repo) {
+  // a profile of its own: production from each forecast's radiation with the physical model, no learned corrections
+  for (const k of Object.keys(S.forecast || {})) {
+    const q = S.forecast[k];
+    if (!q.ghi) { delete S.forecast[k]; continue; }
+    const ts = q.t.map((x) => new Date(x).getTime());
+    q.kwh = ts.map((t, i) => { const v = profKwh(PROF, t, q.ghi[i], q.temp ? q.temp[i] : null); return v == null ? null : +v.toFixed(3); });
+    q.clear = ts.map((t, i) => +(profKwh(PROF, t, csGhi(t + 18e5, LAT, LON), q.temp ? q.temp[i] : null) || 0).toFixed(3));
+    q.day = {};
+    ts.forEach((t, i) => { if (q.kwh[i] == null) return; const dk = dayKey.format(new Date(t)); q.day[dk] = (q.day[dk] || 0) + q.kwh[i]; });
+    for (const dk in q.day) q.day[dk] = Math.round(q.day[dk] * 10) / 10;
+  }
+  if (PROF.cons && PROF.cons.kwh) S.household = { source: 'mesurée', kwh: PROF.cons.kwh, year_kwh: PROF.cons.year, file: PROF.cons.file };
+  else {
+    // standard household shape (as in pipeline/solar_app.py): morning and evening peaks, more in winter
+    const base = [.30, .26, .24, .23, .23, .26, .38, .55, .55, .45, .42, .44, .50, .46, .40, .40, .46, .62, .80, .85, .75, .62, .50, .38];
+    const season = [...Array(12)].map((_, m) => 1 + 0.25 * Math.cos(2 * Math.PI * m / 12)), y = PROF.consYear || 4500;
+    const k = y / (base.reduce((a2, b2) => a2 + b2, 0) * 365 * (season.reduce((a2, b2) => a2 + b2, 0) / 12));
+    S.household = { source: 'profil type', year_kwh: y, kwh: season.map((sm) => [0, 1].map((we) => base.map((v) => +(v * sm * k * (we ? 1.08 : 1)).toFixed(3)))) };
+  }
+  if (S.now && S.now.ghi != null) S.now.kw = +(profKwh(PROF, new Date(S.now.time).getTime() - 18e5, S.now.ghi, null) || 0).toFixed(2);
+  for (const id of ['modele', 'pertes']) { $(id).hidden = true; const a = document.querySelector(`.nav a[href="#${id}"]`); if (a) a.hidden = true; }
+}
 const SRC = [['local', 'MétéoSuisse (ensoleillement prévu)', '#e4002b'], ['ifs', 'IFS, ECMWF', '#1f5fa8'], ['aifs', 'AIFS, ECMWF (IA)', '#0f8b8d'], ['arome', 'AROME France', '#7a3fb0'], ['claef', 'C-LAEF, GeoSphere', '#d07000'], ['icon', 'ICON-CH2-EPS', '#111111']];
 const srcName = (k) => (SRC.find((x) => x[0] === k) || [k, k])[1], srcCol = (k) => (SRC.find((x) => x[0] === k) || [k, k, '#888'])[2];
 const FC = S.forecast || {};
@@ -202,7 +313,8 @@ const today = dayKey.format(new Date()), tomorrow = dayKey.format(new Date(Date.
   if (best && b[today] != null) parts.push(`Aujourd'hui, l'installation devrait produire environ ${num(b[today], 1)} kWh, demain ${num(b[tomorrow], 1)} kWh (${srcName(best)}).`);
   else parts.push('Pas encore de prévision de production pour ce run.');
   const mk = S.model || {};
-  if (mk.kind === 'hourly') parts.push(`Le modèle a appris l'installation sur ses données horaires : il explique ${num((mk.score.r2_day_ml || 0) * 100, 0)} % des variations de production d'un jour à l'autre sur des mois qu'il n'avait pas vus.`);
+  if (!PROF.repo) parts.push(`Profil « ${PROF.name} » : ${num(kwpOf(PROF), 1)} kWc sur ${PROF.surfaces.length} surface(s), production calculée avec le modèle physique à partir du rayonnement prévu par chaque modèle météo.`);
+  else if (mk.kind === 'hourly') parts.push(`Le modèle a appris l'installation sur ses données horaires : il explique ${num((mk.score.r2_day_ml || 0) * 100, 0)} % des variations de production d'un jour à l'autre sur des mois qu'il n'avait pas vus.`);
   else if (mk.kind === 'daily') parts.push('Le modèle a appris l\'installation sur ses données journalières.');
   else parts.push('Aucune donnée de production pour l\'instant : la prévision repose sur la physique seule, avec la puissance et l\'orientation de config.json. Ajoutez vos exports pour que le modèle apprenne l\'installation.');
   $('lede').textContent = parts.join(' ');
@@ -264,46 +376,126 @@ fig('sProd', (sv, W, H) => {
 
 // ---------------------------------------------------------------- household, battery, money (settings kept in the browser)
 const H = S.household || {};
-const setting = (id, key, def) => { const v = store.get('sol.' + key); $(id).value = v != null ? v : def; $(id).oninput = () => { store.set('sol.' + key, $(id).value); recompute(); }; };
-const profileScale = () => { const y = +$('bCons').value || 4500; return H.source === 'mesurée' || !H.year_kwh ? (H.source === 'mesurée' ? 1 : y / 4500) : y / H.year_kwh; };
-const consAt = (t) => { const d = new Date(t - 1800e3), parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, month: 'numeric', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(d); const mo = +parts.find((p) => p.type === 'month').value, wd = parts.find((p) => p.type === 'weekday').value, hr = +parts.find((p) => p.type === 'hour').value; const we = wd === 'Sat' || wd === 'Sun' ? 1 : 0; const v = H.kwh && H.kwh[mo - 1] ? H.kwh[mo - 1][we][hr] : 0.45; return (v ?? 0.45) * profileScale(); };
-let SIM = [];
-function simulate() {
-  const cap = Math.max(0, +$('bCap').value || 0), pw = Math.max(0.1, +$('bPow').value || 3), eff = Math.min(1, Math.max(0.5, (+$('bEff').value || 92) / 100)), se = Math.sqrt(eff);
+const setting = (id, key, def) => { const v = store.get(SK(key)); $(id).value = v != null ? v : def; $(id).oninput = $(id).onchange = () => { store.set(SK(key), $(id).value); recompute(); }; };
+const profileScale = () => { const y = +$('bCons').value || 4500; return H.source === 'mesurée' ? 1 : H.year_kwh ? y / H.year_kwh : y / 4500; };
+const consPF = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, month: 'numeric', weekday: 'short', hour: 'numeric', hourCycle: 'h23' });
+// typical consumption (kWh) in the hour around t (t = middle of the hour)
+// Swiss local month, weekday and hour without Intl (fast enough for a year hour by hour)
+const DST = {};
+const localOf = (t) => { const y = new Date(t).getUTCFullYear(); if (!DST[y]) { const ls = (m) => { const d = new Date(Date.UTC(y, m + 1, 0)); return Date.UTC(y, m, d.getUTCDate() - d.getUTCDay(), 1); }; DST[y] = [ls(2), ls(9)]; } const off = t >= DST[y][0] && t < DST[y][1] ? 2 : 1; const d = new Date(t + off * 36e5); return { mo: d.getUTCMonth(), wd: d.getUTCDay(), hr: d.getUTCHours() }; };
+const consAt = (t) => { const q = localOf(t - 1800e3), we = q.wd === 0 || q.wd === 6 ? 1 : 0; const v = H.kwh && H.kwh[q.mo] ? H.kwh[q.mo][we][q.hr] : 0.45; return (v ?? 0.45) * profileScale(); };
+
+// ---------------------------------------------------------------- electricity prices (Groupe E)
+const PR = S.prices || {};
+const pmap = (q) => { const m = new Map(); if (q && q.t) q.t.forEach((x, i) => { if (q.v[i] != null) m.set(new Date(x).getTime(), q.v[i]); }); return m; };
+const VAR = pmap(PR.vario), SPT = pmap(PR.spot);
+const hourMean = (m) => { const a = Array(24).fill(0), n = Array(24).fill(0); for (const [t, v] of m) { const h = hourCH(t); a[h] += v; n[h]++; } return a.map((x, i) => (n[i] ? x / n[i] : null)); };
+const VARH = hourMean(VAR), SPTH = hourMean(SPT);
+const median = (a) => { const b = a.filter((v) => v != null).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : null; };
+const goAt = (t) => { const g = PR.go_bonus ?? cfg.go_bonus ?? 0; if (!Array.isArray(g)) return +g || 0; const mo = new Date(t).getUTCMonth(); return mo <= 2 || mo >= 9 ? +g[0] || 0 : +g[1] || 0; };
+// price of a kWh bought in the hour starting at t: VARIO when published, else its mean daily profile, else the fixed price
+function buyAt(t) {
+  if ($('fTar').value === 'vario') {
+    if (VAR.has(t)) return { v: VAR.get(t), est: false };
+    const h = VARH[hourCH(t)]; if (h != null) return { v: h, est: true };
+  }
+  return { v: +$('fBuy').value || 0, est: false };
+}
+// what a kWh injected in the hour starting at t earns
+function sellAt(t) {
+  const fixed = +$('fSell').value || 0, mode = $('fSellMode').value, yr = +fmt({ year: 'numeric' }).format(new Date(t)), mn = +(PR.sell_min ?? 0);
+  if (mode === 'fixe' || (mode === 'auto' && yr <= 2026)) return { v: fixed + goAt(t), est: false };
+  if (SPT.has(t)) return { v: Math.max(mn, SPT.get(t)) + goAt(t), est: false };
+  const h = SPTH[hourCH(t)]; if (h != null) return { v: Math.max(mn, h) + goAt(t), est: true };
+  return { v: fixed + goAt(t), est: true };
+}
+const avgBuy = () => ($('fTar').value === 'vario' && VAR.size ? mean([...VAR.values()]) : +$('fBuy').value || 0);
+const avgSell = () => { const t = Date.now(); return $('fSellMode').value === 'fixe' || ($('fSellMode').value === 'auto' && +fmt({ year: 'numeric' }).format(new Date(t)) <= 2026) ? (+$('fSell').value || 0) + 0.5 * (goAt(Date.UTC(2026, 0, 15)) + goAt(Date.UTC(2026, 6, 15))) : (SPT.size ? mean([...SPT.values()]) : +$('fSell').value || 0); };
+
+// hour-by-hour battery simulation. strat "simple": discharge whenever the house needs power; "prix": keep the
+// battery for the dearer hours (price at or above the median of the next 24 h) and sell instead of storing
+// when selling now pays more than buying later
+function batParams() { return { cap: Math.max(0, +$('bCap').value || 0), pw: Math.max(0.1, +$('bPow').value || 3), eff: Math.min(1, Math.max(0.5, (+$('bEff').value || 92) / 100)) }; }
+function runBattery(rows, strat, P) {
+  const { cap, pw, eff } = P, se = Math.sqrt(eff);
   let soc = cap * 0.3;
-  return series(best).filter((r) => r.t >= Date.now() - 3600e3 && r.kwh != null).map((r) => {
-    const p = r.kwh, c = consAt(r.t);
-    let self = Math.min(p, c), surplus = p - self, need = c - self, ch = 0, dis = 0;
-    if (cap > 0 && surplus > 0) { ch = Math.min(surplus, pw, (cap - soc) / se); soc += ch * se; surplus -= ch; }
-    if (cap > 0 && need > 0) { dis = Math.min(need, pw, soc * se); soc -= dis / se; need -= dis; }
-    return { t: r.t, p, c, self, ch, dis, inj: surplus, buy: need, soc };
+  const buys = rows.map((r) => r.b), out = [];
+  rows.forEach((r, i) => {
+    const p = r.p, c = r.c, b = r.b, s = r.s;
+    let self = Math.min(p, c), surplus = p - self, need = c - self, ch = 0, dis = 0, act = '';
+    const mx = Math.max(...buys.slice(i, i + 24));
+    if (cap > 0 && surplus > 0 && !(strat === 'prix' && s > mx * eff)) { ch = Math.min(surplus, pw, (cap - soc) / se); soc += ch * se; surplus -= ch; }
+    if (cap > 0 && need > 0 && (strat !== 'prix' || dearest(rows, i, soc * se))) { dis = Math.min(need, pw, soc * se); soc -= dis / se; need -= dis; }
+    if (dis > 0.02) act = 'Batterie';
+    else if (ch > 0.02) act = 'Charger';
+    else if (surplus > 0.05) act = 'Injecter';
+    else if (need > 0.05) act = cap > 0 && soc > 0.1 && strat === 'prix' ? 'Acheter, garder la batterie' : 'Acheter';
+    else act = 'Solaire';
+    out.push({ t: r.t, p, c, self, ch, dis, inj: surplus, buy: need, soc, b, s, bEst: r.bEst, sEst: r.sEst, cost: need * b - surplus * s, act });
   });
+  return out;
+}
+// "prix": is hour i among the dearest hours that the stored energy can cover before the next solar surplus?
+function dearest(rows, i, energy) {
+  const win = [];
+  for (let j = i; j < Math.min(rows.length, i + 24); j++) { if (j > i && rows[j].p - rows[j].c > 0.3) break; win.push([rows[j].b, Math.max(0, rows[j].c - rows[j].p), j]); }
+  win.sort((a, b) => b[0] - a[0]);
+  let cum = 0;
+  for (const [, need, j] of win) { if (j === i) return true; cum += need; if (cum >= energy) return false; }
+  return true;
+}
+let SIM = [], SIM_ALT = [];
+function forecastRows() {
+  return series(best).filter((r) => r.t >= Date.now() - 3600e3 && r.kwh != null).map((r) => { const bq = buyAt(r.t - 18e5), sq = sellAt(r.t - 18e5); return { t: r.t, p: r.kwh, c: consAt(r.t), b: bq.v, s: sq.v, bEst: bq.est, sEst: sq.est }; });
 }
 function recompute() {
-  SIM = simulate();
+  const rows = forecastRows(), P = batParams(), strat = $('bStrat').value;
+  SIM = runBattery(rows, strat, P);
+  SIM_ALT = runBattery(rows, strat === 'prix' ? 'simple' : 'prix', P);
   const byDay = {};
-  for (const r of SIM) { const k = dayKey.format(new Date(r.t - 1800e3)); const d = byDay[k] || (byDay[k] = { p: 0, c: 0, self: 0, dis: 0, inj: 0, buy: 0 }); for (const f of ['p', 'c', 'self', 'dis', 'inj', 'buy']) d[f] += r[f]; }
+  for (const r of SIM) {
+    const k = dayKey.format(new Date(r.t - 1800e3)); const d = byDay[k] || (byDay[k] = { p: 0, c: 0, self: 0, dis: 0, inj: 0, buy: 0, gain: 0, cost: 0 });
+    for (const f of ['p', 'c', 'self', 'dis', 'inj', 'buy']) d[f] += r[f];
+    d.gain += (r.self + r.dis) * r.b + r.inj * r.s; d.cost += r.buy * r.b;
+  }
   const days = Object.keys(byDay).sort().slice(0, 7);
-  const buy = +$('fBuy').value || 0, sell = +$('fSell').value || 0;
   const tot = days.reduce((a, k) => { for (const f in byDay[k]) a[f] = (a[f] || 0) + byDay[k][f]; return a; }, {});
   const auto = tot.p ? Math.max(0, 1 - tot.inj / tot.p) : null, autark = tot.c ? Math.min(1, 1 - tot.buy / tot.c) : null;
-  $('batLead').textContent = `Simulation heure par heure sur les prochains jours, avec la prévision ${srcName(best || '')} et la consommation ${H.source === 'mesurée' ? 'mesurée de la maison' : 'd\'un ménage type'}. Réglages enregistrés dans ce navigateur.`;
+  $('batLead').textContent = `Simulation heure par heure sur les prochains jours, avec la prévision ${srcName(best || '')}, la consommation ${H.source === 'mesurée' ? 'mesurée de la maison' : 'd\'un ménage type'} et les prix de l'électricité. Réglages enregistrés dans ce navigateur${PROF.repo ? '' : `, pour le profil « ${PROF.name} »`}.`;
   $('batFigs').innerHTML = [tile(num(auto * 100, 0) + ' %', 'Autoconsommation', 'part de la production utilisée sur place'), tile(num(autark * 100, 0) + ' %', 'Autarcie', 'part de la consommation couverte'), tile(num(tot.inj, 0) + ' kWh', 'Injecté', `sur ${days.length} jours`), tile(num(tot.buy, 0) + ' kWh', 'Acheté', `sur ${days.length} jours`)].join('');
   $('batTab').innerHTML = `<thead><tr><th class="n">kWh</th>${days.map((k) => `<th>${esc(fDay.format(new Date(k + 'T12:00:00Z')))}</th>`).join('')}</tr></thead><tbody>` +
     [['Production', 'p'], ['Consommation', 'c'], ['Utilisé directement', 'self'], ['Depuis la batterie', 'dis'], ['Injecté', 'inj'], ['Acheté', 'buy']].filter(([, f]) => f !== 'dis' || +$('bCap').value > 0).map(([n, f]) => `<tr><td class="n">${esc(n)}</td>${days.map((k) => `<td>${num(byDay[k][f], 1)}</td>`).join('')}</tr>`).join('') + '</tbody>';
-  $('batNote').textContent = 'La batterie se charge avec le surplus et se décharge dès que la maison consomme plus que la production. Pas de recharge depuis le réseau ni de prise en compte du tarif horaire.';
-  // money: forecast days
-  const val = (d) => (d.self + d.dis) * buy + d.inj * sell;
-  const vToday = byDay[today] ? val(byDay[today]) : null, vTom = byDay[tomorrow] ? val(byDay[tomorrow]) : null;
-  $('finFigs').innerHTML = [tile(num(vToday, 2) + ' ' + CUR, "Gain aujourd'hui", 'courant non acheté + surplus revendu'), tile(num(vTom, 2) + ' ' + CUR, 'Gain demain', 'selon la prévision'), tile(num(days.reduce((a, k) => a + val(byDay[k]), 0), 0) + ' ' + CUR, `${days.length} jours`, 'gain prévu'), tile(num(tot.buy * buy, 0) + ' ' + CUR, 'Achat restant', `${days.length} jours`)].join('');
+  const left = (R) => (R.length ? R[R.length - 1].soc * Math.sqrt(P.eff) * avgBuy() : 0);
+  const cA = sum(SIM.map((r) => r.cost)) - left(SIM), cB = sum(SIM_ALT.map((r) => r.cost)) - left(SIM_ALT);
+  const stratTxt = P.cap > 0 ? (strat === 'prix' ? `Selon les prix, la batterie se garde pour les heures où le courant est le plus cher d'ici au prochain surplus solaire : sur la période simulée (l'énergie restant dans la batterie à la fin comptée à sa valeur), ${cA <= cB ? 'une économie' : 'un surcoût'} de ${num(Math.abs(cB - cA), 2)} ${CUR} par rapport à une décharge dès qu'il manque du courant.` : `Décharge dès qu'il manque du courant. Avec la stratégie selon les prix, la facture de la période serait ${cB <= cA ? 'plus basse' : 'plus haute'} de ${num(Math.abs(cA - cB), 2)} ${CUR}.`) : 'Sans batterie : réglez sa capacité pour voir ce qu\'elle changerait.';
+  $('batNote').textContent = 'La batterie se charge avec le surplus solaire, jamais depuis le réseau. ' + stratTxt;
+  const vToday = byDay[today] ? byDay[today].gain : null, vTom = byDay[tomorrow] ? byDay[tomorrow].gain : null;
+  $('finFigs').innerHTML = [tile(num(vToday, 2) + ' ' + CUR, "Gain aujourd'hui", 'courant non acheté + surplus vendu'), tile(num(vTom, 2) + ' ' + CUR, 'Gain demain', 'selon la prévision'), tile(num(tot.gain, 0) + ' ' + CUR, `${days.length} jours`, 'gain prévu'), tile(num(tot.cost, 0) + ' ' + CUR, 'Achat restant', `${days.length} jours`)].join('');
+  // what to do in the next hours
+  const nx = SIM.slice(0, 24), mxB = Math.max(...nx.map((r) => r.b)), mnB = Math.min(...nx.map((r) => r.b));
+  const pc = (v) => `background:color-mix(in srgb,#e4002b ${Math.round(((v - mnB) / Math.max(mxB - mnB, 1e-6)) * 45)}%,var(--bg))`;
+  const AC = { Batterie: '#1f5fa8', Charger: '#0f8b8d', Injecter: '#1f8a5b', Solaire: '#d99a00', Acheter: '#e4002b', 'Acheter, garder la batterie': '#7a3fb0' };
+  $('planTab').innerHTML = nx.length ? `<thead><tr><th class="n"></th>${nx.map((r) => `<th>${esc(fHM.format(new Date(r.t - 1800e3)))}</th>`).join('')}</tr></thead><tbody>` +
+    `<tr><td class="n">Production, kWh</td>${nx.map((r) => `<td>${num(r.p, 1)}</td>`).join('')}</tr>` +
+    `<tr><td class="n">Consommation, kWh</td>${nx.map((r) => `<td>${num(r.c, 1)}</td>`).join('')}</tr>` +
+    `<tr><td class="n">Achat, ${esc(CUR)}/kWh</td>${nx.map((r) => `<td class="${r.bEst ? 'est' : ''}" style="${pc(r.b)}">${num(r.b, 3)}</td>`).join('')}</tr>` +
+    `<tr><td class="n">Vente, ${esc(CUR)}/kWh</td>${nx.map((r) => `<td class="${r.sEst ? 'est' : ''}">${num(r.s, 3)}</td>`).join('')}</tr>` +
+    (P.cap > 0 ? `<tr><td class="n">Batterie, %</td>${nx.map((r) => `<td>${num(r.soc / P.cap * 100, 0)}</td>`).join('')}</tr>` : '') +
+    `<tr><td class="n">Conseil</td>${nx.map((r) => `<td class="a" style="color:${AC[r.act] || 'inherit'}">${esc(r.act === 'Acheter, garder la batterie' ? 'Garder' : r.act)}</td>`).join('')}</tr></tbody>` : '<tr><td>Pas de prévision.</td></tr>';
   figs.forEach((f) => f());
+  if (typeof bestHours === 'function') bestHours();
+  if (typeof drawProfile === 'function') drawProfile();
 }
-setting('bCons', 'cons', H.year_kwh || cfg.consumption_kwh_year || 4500);
-setting('bCap', 'cap', cfg.battery_kwh ?? 0);
+setting('bCons', 'cons', H.source === 'mesurée' ? Math.round(H.year_kwh || 4500) : PROF.repo ? H.year_kwh || cfg.consumption_kwh_year || 4500 : PROF.consYear || 4500);
+setting('bCap', 'cap', PROF.repo ? cfg.battery_kwh ?? 0 : 0);
 setting('bPow', 'pow', cfg.battery_kw ?? 3);
 setting('bEff', 'eff', Math.round((cfg.battery_eff ?? 0.92) * 100));
+setting('bStrat', 'strat', 'prix');
+setting('fTar', 'tar', PR.tariff || cfg.tariff || 'vario');
 setting('fBuy', 'buy', cfg.price_buy ?? 0.3);
-setting('fSell', 'sell', cfg.price_sell ?? 0.1);
+setting('fSellMode', 'sellmode', PR.sell_mode || cfg.sell_mode || 'auto');
+setting('fSell', 'sell', cfg.price_sell ?? 0.10266);
+if (H.source === 'mesurée') { $('bCons').disabled = true; $('bCons').title = 'Donnée par la consommation mesurée'; }
 fig('sBat', (sv, W, H_) => {
   const k_ = C(), d = SIM.slice(0, 72); if (!d.length) { sv.innerHTML = ''; return; }
   const cap = +$('bCap').value || 0, t0 = d[0].t, t1 = d[d.length - 1].t, ymax = Math.max(1, ...d.map((r) => Math.max(r.p, r.c))) * 1.1;
@@ -317,30 +509,48 @@ fig('sBat', (sv, W, H_) => {
   for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
   g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh par heure : production (jaune), consommation (noir)${cap ? ', charge de la batterie (bleu)' : ''}</text>`;
   sv.innerHTML = g;
-  hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(xs, px), r = d[i]; return { x: xs[i], y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fTip.format(new Date(r.t - 1800e3)))}</span>Production : <b style="font-size:13px">${num(r.p, 2)}</b> kWh<br>Consommation : ${num(r.c, 2)} kWh<br>Injecté : ${num(r.inj, 2)} · acheté : ${num(r.buy, 2)}${cap ? `<br>Batterie : ${num(r.soc, 1)} kWh (${num(r.soc / cap * 100, 0)} %)` : ''}` }; });
+  hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(xs, px), r = d[i]; return { x: xs[i], y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fTip.format(new Date(r.t - 1800e3)))}</span>Production : <b style="font-size:13px">${num(r.p, 2)}</b> kWh<br>Consommation : ${num(r.c, 2)} kWh<br>Injecté : ${num(r.inj, 2)} · acheté : ${num(r.buy, 2)}${cap ? `<br>Batterie : ${num(r.soc, 1)} kWh (${num(r.soc / cap * 100, 0)} %)` : ''}<br>Conseil : ${esc(r.act)}` }; });
+});
+fig('sPrice', (sv, W, H_) => {
+  const k_ = C(), d = SIM.slice(0, 72); if (!d.length) { sv.innerHTML = ''; return; }
+  const t0 = d[0].t, t1 = d[d.length - 1].t, hi = Math.max(0.05, ...d.map((r) => Math.max(r.b, r.s))) * 1.12, lo = Math.min(0, ...d.map((r) => r.s));
+  const m = { l: 48, r: 12, t: 12, b: 26 }, x = lin(t0, t1, m.l, W - m.r), y = lin(lo, hi, H_ - m.b, m.t), xs = d.map((r) => x(r.t));
+  let g = '';
+  for (const v of nice(lo, hi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 2)}</text>`;
+  for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+  const seg = (key, est, col, w) => { const a = d.map((r) => (r[est] ? null : y(r[key]))), b2 = d.map((r, i) => (r[est] || (d[i + 1] && d[i + 1][est]) || (d[i - 1] && d[i - 1][est]) ? y(r[key]) : null)); return `<path d="${path(xs, b2)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-dasharray="4 3"/><path d="${path(xs, a)}" fill="none" stroke="${col}" stroke-width="${w}"/>`; };
+  g += seg('b', 'bEst', k_.red, 2.2) + seg('s', 'sEst', '#1f8a5b', 2);
+  g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">${esc(CUR)} par kWh · rouge : achat, vert : reprise du surplus · pointillé : estimé</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(xs, px), r = d[i]; return { x: xs[i], y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fTip.format(new Date(r.t - 1800e3)))}</span>Achat : <b style="font-size:13px">${num(r.b, 3)} ${esc(CUR)}</b>${r.bEst ? ' (estimé)' : ''}<br>Vente : ${num(r.s, 3)} ${esc(CUR)}${r.sEst ? ' (estimé)' : ''}` }; });
+  const vInfo = PR.vario && !PR.vario.error && PR.vario.t && PR.vario.t.length ? `Prix d'achat VARIO de Groupe E publiés jusqu'au ${fTip.format(new Date(new Date(PR.vario.t[PR.vario.t.length - 1]).getTime() + 3.6e6))} (prix intégré : réseau, énergie et taxes, moyenne par heure des quarts d'heure) ; au-delà, profil moyen des derniers jours.` : `Prix VARIO de Groupe E indisponibles pour ce run${PR.vario && PR.vario.error ? ' (' + PR.vario.error + ')' : ''} : prix d'achat fixe.`;
+  const sInfo = $('fSellMode').value === 'auto' ? 'Reprise : prix trimestriel de l\'OFEN appliqué par Groupe E jusqu\'à fin 2026, puis prix du marché suisse par quart d\'heure dès 2027 (EPEX, via Energy-Charts), plus la garantie d\'origine si vous la cédez à Groupe E (2 ct en hiver, 0,5 ct en été).' : $('fSellMode').value === 'marche' ? 'Reprise au prix du marché suisse (EPEX, via Energy-Charts), plus la garantie d\'origine.' : 'Reprise à prix fixe, plus la garantie d\'origine.';
+  $('priceNote').textContent = vInfo + ' ' + sInfo;
 });
 recompute();
 
-// ---------------------------------------------------------------- best hours
+// ---------------------------------------------------------------- best hours: cheapest windows for an appliance
 function bestHours() {
   const [dur, kw] = $('hApp').value.split(',').map(Number), hor = +$('hHor').value;
-  const r = series(best).filter((q) => q.t >= Date.now() && q.t <= Date.now() + hor * 3600e3 && q.kwh != null);
-  const sur = r.map((q) => Math.max(0, q.kwh - consAt(q.t)));
+  const r = SIM.filter((q) => q.t >= Date.now() && q.t <= Date.now() + hor * 3600e3);
+  // cost of running the appliance in each hour: solar surplus used (worth its sale price) and grid power at the hour's price
+  const surplus = r.map((q) => q.inj + q.ch);
+  const hourCost = r.map((q, i) => { const fromSun = Math.min(kw, surplus[i]); return fromSun * q.s + (kw - fromSun) * q.b; });
   const wins = [];
-  for (let i = 0; i + dur <= r.length; i++) { const s = sum(sur.slice(i, i + dur)); wins.push({ i, s, cover: Math.min(1, s / (dur * kw)) }); }
-  wins.sort((a, b) => b.s - a.s);
+  for (let i = 0; i + dur <= r.length; i++) { const cost = sum(hourCost.slice(i, i + dur)), sunKwh = sum(surplus.slice(i, i + dur).map((v) => Math.min(kw, v))); wins.push({ i, cost, cover: Math.min(1, sunKwh / (dur * kw)) }); }
+  wins.sort((a, b) => a.cost - b.cost);
   const pick = []; for (const w of wins) { if (pick.every((p) => Math.abs(p.i - w.i) >= dur + 2)) pick.push(w); if (pick.length === 3) break; }
-  $('hWin').innerHTML = pick.length && pick[0].s > 0.2 ? pick.map((w) => { const a = r[w.i].t - 1800e3, b = r[w.i + dur - 1].t + 1800e3; return `<div><b>${esc(fmt({ weekday: 'long' }).format(new Date(a)))} ${esc(fHM.format(new Date(a)))}–${esc(fHM.format(new Date(b)))}</b><span>${num(w.s, 1)} kWh de surplus prévus, ${num(w.cover * 100, 0)} % de l'appareil couvert par le soleil</span></div>`; }).join('')
-    : `<div><b>Peu de surplus en vue</b><span>La production prévue reste sous la consommation habituelle sur cet horizon.</span></div>`;
+  const worst = wins.length ? wins[wins.length - 1].cost : null;
+  $('hWin').innerHTML = pick.length ? pick.map((w) => { const a = r[w.i].t - 1800e3, b = r[w.i + dur - 1].t + 1800e3; return `<div><b>${esc(fmt({ weekday: 'long' }).format(new Date(a)))} ${esc(fHM.format(new Date(a)))}–${esc(fHM.format(new Date(b)))}</b><span>${num(w.cost, 2)} ${esc(CUR)}${worst != null ? ` (au pire moment : ${num(worst, 2)})` : ''} · ${num(w.cover * 100, 0)} % couvert par le soleil</span></div>`; }).join('')
+    : '<div><b>Pas de prévision</b><span>Aucune prévision de production sur cet horizon.</span></div>';
 }
 $('hApp').onchange = bestHours; $('hHor').onchange = bestHours;
-const oldIn = $('bCons').oninput; $('bCons').oninput = () => { oldIn(); bestHours(); };
 bestHours();
 
 // past months: money from measured production
 fig('sFin', (sv, W, H_) => {
-  const h = S.history; if (!h || !h.months || !h.months.length) { sv.innerHTML = '<text x="10" y="20">Disponible quand des données de production sont déposées.</text>'; $('finNote').textContent = ''; return; }
-  const buy = +$('fBuy').value || 0, sell = +$('fSell').value || 0;
+  const h = S.history; if (!PROF.repo || !h || !h.months || !h.months.length) { sv.innerHTML = `<text x="10" y="20">${PROF.repo ? 'Disponible quand des données de production sont déposées.' : 'Voir « Sur une année » dans le profil.'}</text>`; $('finNote').textContent = ''; return; }
+  const buy = avgBuy(), sell = avgSell();
   const ms = h.months.slice(-14), real = h.m_real.slice(-14), mc = ms.map((k) => (h.m_cons || {})[k] ?? null);
   const cap = +$('bCap').value || 0, eff = (+$('bEff').value || 92) / 100, yr = +$('bCons').value || 4500;
   // rough monthly split: about 30 % of the household's use falls in sunny hours, the battery shifts at most one cycle a day
@@ -353,16 +563,197 @@ fig('sFin', (sv, W, H_) => {
   g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">${esc(CUR)} par mois</text>`;
   sv.innerHTML = g;
   hover(sv, (px) => { const i = Math.floor((px - m.l) / bw); if (i < 0 || i >= ms.length) return null; return { x: m.l + i * bw + bw / 2, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fmt({ month: 'long', year: 'numeric' }).format(new Date(ms[i] + '-15T12:00:00Z')))}</span><b>${num(v[i], 0)} ${esc(CUR)}</b><br>Production mesurée : ${num(real[i], 0)} kWh<br>dont utilisée sur place : ~${num(selfM[i], 0)} kWh` }; });
-  $('finNote').textContent = `Valeur de la production mesurée : la part utilisée sur place est comptée au prix d'achat, le surplus au prix de reprise. La part utilisée sur place est estimée avec la consommation ${mc.some((x) => x != null) ? 'mesurée' : 'annuelle indiquée'}, la batterie réglée plus haut (un cycle par jour au plus) et environ 30 % de la consommation pendant les heures de soleil.`;
+  $('finNote').textContent = `Valeur de la production mesurée : la part utilisée sur place au prix d'achat moyen (${num(buy, 3)} ${CUR}), le surplus au prix de reprise moyen (${num(sell, 3)} ${CUR}). La part utilisée sur place est estimée avec la consommation ${mc.some((x) => x != null) ? 'mesurée' : 'annuelle indiquée'}, la batterie réglée plus haut (un cycle par jour au plus) et environ 30 % de la consommation pendant les heures de soleil.`;
 });
-for (const id of ['fBuy', 'fSell']) { const f = $(id).oninput; $(id).oninput = () => { f(); figs.forEach((g) => g()); }; }
+
+// ---------------------------------------------------------------- profile: editor, past and coming week, one year
+{
+  const opts = [['repo', `${REPO.name} (apprise des données du dépôt)`], ...Object.entries(PROFILES).map(([id, p]) => [id, p.name])];
+  $('pSel').innerHTML = opts.map(([id, n]) => `<option value="${esc(id)}" ${id === PID ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('pSel').onchange = () => { store.set('sol.active', $('pSel').value); location.reload(); };
+  $('pEdit').hidden = PROF.repo; $('pDel').hidden = PROF.repo;
+  $('pLead').textContent = PROF.repo
+    ? `L'installation du dépôt : ${num(kwpOf(REPO), 1)} kWc, ${REPO.surfaces[0].tilt}° de pente, orientée ${orientName(REPO.surfaces[0].az)}${S.model && S.model.kind === 'hourly' ? ' (trouvé par le modèle)' : ' (config.json)'}. Créez un profil pour estimer une autre installation : vos pans de toit, votre consommation, et la page calcule la production des sept derniers jours, des sept prochains et d'une année.`
+    : `Profil « ${PROF.name} » : ${PROF.surfaces.map((q) => `${q.m2 ? num(q.m2, 0) + ' m², ' : ''}${num(q.kwp, 1)} kWc à ${q.tilt}° ${orientName(q.az)}`).join(' + ')}. Les profils restent dans ce navigateur.`;
+  let draft = null, consDraft = null;
+  const surfRow = (q, i) => `<tr data-i="${i}"><td><input data-k="m2" type="number" min="0" step="0.5" value="${q.m2 ?? ''}" aria-label="Surface"> m²</td><td>ou <input data-k="kwp" type="number" min="0" step="0.1" value="${q.kwp != null ? +(+q.kwp).toFixed(2) : ''}" aria-label="Puissance"> kWc</td><td><input data-k="tilt" type="number" min="0" max="90" step="1" value="${q.tilt}" aria-label="Pente"> ° de pente</td><td><select data-k="az" aria-label="Orientation">${ORIENT.map(([n, a]) => `<option value="${a}" ${a === q.az ? 'selected' : ''}>${n}</option>`).join('')}</select></td><td><button class="btn bl" data-del="${i}" aria-label="Retirer">✕</button></td></tr>`;
+  const drawSurf = () => { $('pSurf').innerHTML = `<thead><tr><th>Surface</th><th>Puissance</th><th>Pente</th><th>Orientation</th><th></th></tr></thead><tbody>${draft.surfaces.map(surfRow).join('')}</tbody>`; };
+  const open = (p) => {
+    draft = JSON.parse(JSON.stringify(p)); consDraft = p.cons || null;
+    $('pName').value = draft.name; $('pEff').value = draft.eff || 21; $('pCons').value = draft.consYear || 4500;
+    $('pFileInfo').textContent = consDraft ? `Consommation tirée de « ${consDraft.file} » : ${num(consDraft.year, 0)} kWh par an.` : 'Le fichier reste dans ce navigateur : il sert à tirer le profil horaire de la maison (par mois, semaine ou week-end, et heure) et sa consommation annuelle.';
+    drawSurf(); $('pForm').hidden = false; $('pName').focus();
+  };
+  $('pNew').onclick = () => open({ id: 'p' + Date.now().toString(36), name: `Profil ${Object.keys(PROFILES).length + 1}`, eff: 21, consYear: 4500, surfaces: [{ m2: 22, kwp: 22 * 0.21, tilt: 40, az: -45 }, { m2: 12, kwp: 12 * 0.21, tilt: 40, az: 135 }] });
+  $('pEdit').onclick = () => open({ id: PID, ...PROF });
+  $('pDel').onclick = () => { delete PROFILES[PID]; store.set('sol.profiles', JSON.stringify(PROFILES)); store.set('sol.active', 'repo'); location.reload(); };
+  $('pCancel').onclick = () => { $('pForm').hidden = true; };
+  $('pAddS').onclick = () => { draft.surfaces.push({ m2: 10, kwp: 10 * (+$('pEff').value || 21) / 100, tilt: 30, az: 0 }); drawSurf(); };
+  $('pSurf').oninput = (e) => {
+    const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+    const q = draft.surfaces[+tr.dataset.i], k = e.target.dataset.k, v = e.target.value === '' ? null : +e.target.value;
+    q[k] = v;
+    if (k === 'm2') { q.kwp = v == null ? null : v * (+$('pEff').value || 21) / 100; tr.querySelector('[data-k="kwp"]').value = q.kwp == null ? '' : +q.kwp.toFixed(2); }
+    if (k === 'kwp') { q.m2 = null; tr.querySelector('[data-k="m2"]').value = ''; }
+  };
+  $('pSurf').onchange = $('pSurf').oninput;
+  $('pSurf').onclick = (e) => { const b = e.target.closest('[data-del]'); if (!b) return; draft.surfaces.splice(+b.dataset.del, 1); drawSurf(); };
+  $('pEff').oninput = () => { for (const q of draft.surfaces) if (q.m2 != null) q.kwp = q.m2 * (+$('pEff').value || 21) / 100; drawSurf(); };
+  $('pFile').onchange = async () => {
+    const f = $('pFile').files[0]; if (!f) return;
+    $('pFileInfo').textContent = 'Lecture…';
+    try { consDraft = await parseConsFile(f); $('pFileInfo').textContent = consDraft.info; $('pCons').value = Math.round(consDraft.year); }
+    catch (e) { consDraft = null; $('pFileInfo').textContent = 'Fichier illisible : ' + e.message; }
+  };
+  $('pSave').onclick = () => {
+    draft.name = $('pName').value.trim() || 'Mon profil'; draft.eff = +$('pEff').value || 21; draft.consYear = +$('pCons').value || 4500;
+    draft.surfaces = draft.surfaces.filter((q) => q.kwp > 0).map((q) => ({ m2: q.m2, kwp: +q.kwp, tilt: +q.tilt || 0, az: +q.az || 0 }));
+    if (!draft.surfaces.length) { alertBox('Ajoutez au moins une surface avec une puissance ou une surface.'); return; }
+    draft.cons = consDraft || null;
+    const id = draft.id; delete draft.id; delete draft.repo;
+    PROFILES[id] = draft; store.set('sol.profiles', JSON.stringify(PROFILES)); store.set('sol.active', id);
+    // the battery and price settings of a new profile start from the page's current ones
+    for (const k of ['cap', 'pow', 'eff', 'strat', 'tar', 'buy', 'sellmode', 'sell']) if (store.get('sol.' + id + '.' + k) == null) { const v = store.get(SK(k)); if (v != null) store.set('sol.' + id + '.' + k, v); }
+    store.set('sol.' + id + '.cons', String(draft.consYear));
+    location.reload();
+  };
+  function alertBox(t) { $('pFileInfo').textContent = t; $('pFileInfo').style.color = 'var(--red)'; }
+}
+// consumption file read in the browser: CSV or Excel, 15 min to daily, energy or power, totals or interval values
+async function parseConsFile(file) {
+  let rows;
+  if (/\.xlsx?$/i.test(file.name)) {
+    if (!window.XLSX) await new Promise((ok, ko) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload = ok; sc.onerror = () => ko(new Error('lecteur Excel indisponible')); document.head.appendChild(sc); });
+    const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+    rows = window.XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  } else {
+    const txt = await file.text(), lines = txt.split(/\r?\n/).filter((l) => l.trim());
+    const head = lines.slice(0, 30).join('\n'), sep = [';', '\t', ','].map((c) => [c, head.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
+    rows = lines.map((l) => l.split(sep).map((c) => c.trim().replace(/^"|"$/g, '')));
+  }
+  const offset = (y, mo, d, h, mi) => { const u = Date.UTC(y, mo - 1, d, h, mi); return u - (new Date(new Date(u).toLocaleString('en-US', { timeZone: TZ })).getTime() - u); };
+  const pDate = (v) => {
+    if (v instanceof Date) return offset(v.getFullYear(), v.getMonth() + 1, v.getDate(), v.getHours(), v.getMinutes());
+    if (typeof v === 'number' && v > 20000 && v < 80000) { const u = Math.round((v - 25569) * 864e5 / 6e4) * 6e4, d = new Date(u); return offset(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()); }
+    const s2 = String(v ?? '').trim(); let m;
+    if ((m = s2.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:[ T,]+(\d{1,2}):(\d{2}))?/))) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return offset(y, +m[2], +m[1], +(m[4] || 0), +(m[5] || 0)); }
+    if ((m = s2.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?(Z|[+-]\d{2}:?\d{2})?/))) return m[6] ? Date.parse(s2) : offset(+m[1], +m[2], +m[3], +(m[4] || 0), +(m[5] || 0));
+    return null;
+  };
+  const pNum = (v) => { if (typeof v === 'number') return v; const s2 = String(v ?? '').replace(/['\s]/g, '').replace(',', '.'); return s2 !== '' && !isNaN(+s2) ? +s2 : null; };
+  const first = rows.findIndex((r, i) => i < 60 && r.some((c) => pDate(c) != null) && r.some((c, j) => pDate(c) == null && pNum(c) != null));
+  if (first < 0) throw new Error('pas de colonne de date et de valeurs');
+  const header = (first > 0 ? rows[first - 1] : []).map((c) => String(c ?? '').toLowerCase());
+  const data = rows.slice(first).filter((r) => r.length > 1);
+  const tcol = data[0].findIndex((c) => pDate(c) != null);
+  const timeCol = data[0].findIndex((c, j) => j !== tcol && /^\d{1,2}:\d{2}/.test(String(c ?? '')));
+  const cand = data[0].map((_, j) => j).filter((j) => j !== tcol && j !== timeCol && data.slice(0, 50).filter((r) => pNum(r[j]) != null).length > 25);
+  if (!cand.length) throw new Error('pas de colonne numérique');
+  const sc = (j) => (/conso|bezug|verbrauch|consum|achat|import|soutir|load/.test(header[j] || '') ? 2 : 0) - (/prod|pv|solar|einspeis|inject|export|ertrag/.test(header[j] || '') ? 3 : 0);
+  const col = cand.sort((a, b) => sc(b) - sc(a))[0];
+  let pts = data.map((r) => { let t = pDate(r[tcol]); if (t != null && timeCol >= 0) { const m = String(r[timeCol]).match(/(\d{1,2}):(\d{2})/); if (m) t += (+m[1] * 60 + +m[2]) * 6e4; } return [t, pNum(r[col])]; }).filter(([t, v]) => t != null && v != null).sort((a, b) => a[0] - b[0]);
+  if (pts.length < 48) throw new Error('trop peu de valeurs');
+  const steps = pts.slice(1).map((p, i) => p[0] - pts[i][0]).filter((d) => d > 0).sort((a, b) => a - b), step = steps[Math.floor(steps.length / 2)] / 36e5;
+  const h = header[col] || '';
+  const incr = pts.slice(1).filter((p, i) => p[1] >= pts[i][1]).length / (pts.length - 1);
+  if (incr > 0.97 && pts[pts.length - 1][1] > pts[0][1] * 1.05) pts = pts.slice(1).map((p, i) => [pts[i][0], Math.max(0, p[1] - pts[i][1])]); // meter totals
+  const unit = /kwh/.test(h) ? 1 : /wh/.test(h) ? 1e-3 : /kw/.test(h) ? step : /\bw\b|\(w\)|\[w\]/.test(h) ? step / 1000 : median(pts.map((p) => p[1])) > 30 * Math.max(step, 0.25) ? 1e-3 : 1;
+  const hourly = new Map();
+  for (const [t, v] of pts) { const k = Math.floor(t / 36e5) * 36e5; hourly.set(k, (hourly.get(k) || 0) + v * unit); }
+  const days = (pts[pts.length - 1][0] - pts[0][0]) / 864e5 + step / 24;
+  const total = sum([...hourly.values()]);
+  const prof = [...Array(12)].map(() => [[...Array(24)].map(() => [0, 0]), [...Array(24)].map(() => [0, 0])]);
+  if (step <= 1.01) for (const [t, v] of hourly) { const parts = consPF.formatToParts(new Date(t)); const mo = +parts.find((p) => p.type === 'month').value, wd = parts.find((p) => p.type === 'weekday').value, hr = +parts.find((p) => p.type === 'hour').value % 24; const a = prof[mo - 1][wd === 'Sat' || wd === 'Sun' ? 1 : 0][hr]; a[0] += v; a[1] += 1; }
+  const year = total * 365 / Math.max(days, 1);
+  // months the file does not cover borrow the mean shape of the months it does
+  let kwh = null;
+  if (step <= 1.01) {
+    const has = prof.map((m) => m[0].some((a) => a[1] > 0));
+    const shape = [0, 1].map((we) => [...Array(24)].map((_, hr) => mean(prof.filter((_, i) => has[i]).map((m) => (m[we][hr][1] ? m[we][hr][0] / m[we][hr][1] : null)))));
+    kwh = prof.map((m, i) => [0, 1].map((we) => m[we].map((a, hr) => +(a[1] ? a[0] / a[1] : has[i] ? shape[we][hr] : shape[we][hr] * 1).toFixed(3))));
+  }
+  return { file: file.name, year, kwh, step, info: `« ${file.name} » : colonne « ${header[col] || 'n° ' + (col + 1)} », ${pts.length} valeurs, pas de ${step < 0.9 ? Math.round(step * 60) + ' min' : step < 1.5 ? '1 heure' : '1 jour'}, ${num(days, 0)} jours, soit ${num(year, 0)} kWh par an${kwh ? '' : ' (données journalières : seul le total annuel est utilisé)'}.` };
+}
+// past seven days from the measured radiation, the coming seven from the forecasts; a year from last year's radiation
+function drawProfile() {
+  const ME = S.measured || {}, last = ME.last && ME.last.t ? ME.last : null;
+  const past = {};
+  if (last) last.t.forEach((x, i) => { const t = new Date(x).getTime(), v = profKwh(PROF, t, last.ghi[i], last.temp[i]); if (v == null) return; const k = dayKey.format(new Date(t)); past[k] = (past[k] || 0) + v; });
+  const pastDays = Object.keys(past).sort().filter((k) => k < today).slice(-7);
+  const futDays = [...new Set(avail.flatMap((k) => Object.keys(FC[k].day)))].filter((k) => k >= today).sort().slice(0, 7);
+  const real = {}; if (PROF.repo && S.history && S.history.days) S.history.days.forEach((d, i) => (real[d] = S.history.real[i]));
+  const rng = (d) => { const v = avail.map((k) => FC[k].day[d]).filter((x) => x != null); return v.length ? [Math.min(...v), Math.max(...v)] : null; };
+  const futBest = (d) => (best ? FC[best].day[d] : null);
+  const sP = sum(pastDays.map((d) => past[d])), sF = sum(futDays.map(futBest));
+  const ann = yearSim();
+  $('pFigs').innerHTML = [tile(num(kwpOf(PROF), 1) + ' kWc', 'Puissance', `${PROF.surfaces.length} surface(s)`), tile(num(sP, 0) + ' kWh', '7 derniers jours', `estimé avec le rayonnement mesuré à ${ME.station === 'PAY' || !ME.station ? 'Payerne' : ME.station}`), tile(num(sF, 0) + ' kWh', '7 prochains jours', srcName(best || '')), tile(ann ? num(ann.p, 0) + ' kWh' : '–', 'Sur une année', ann ? `${num(ann.p / kwpOf(PROF), 0)} kWh par kWc` : 'rayonnement annuel indisponible')].join('');
+  $('pPastNote').textContent = (last ? 'Barres orange : énergie que l\'installation aurait dû produire avec le rayonnement et la température mesurés heure par heure à la station de référence' + (Object.keys(real).length ? ' ; points noirs : production mesurée' : '') + '. ' : 'Rayonnement mesuré indisponible pour les jours passés. ') + 'Barres jaunes : production attendue avec la prévision ' + srcName(best || '') + ', trait : écart entre les modèles météo.';
+  const D = pastDays.map((d) => ({ d, v: past[d], kind: 'past', real: real[d] })).concat(futDays.map((d) => ({ d, v: futBest(d), kind: 'fut', r: rng(d) })));
+  drawBars(D);
+  drawYear(ann);
+}
+function drawBars(D) {
+  const sv = $('sPast'), W = sv.clientWidth, H_ = sv.clientHeight; if (!W) return;
+  const k_ = C(); if (!D.length) { sv.innerHTML = ''; return; }
+  const top = Math.max(1, ...D.map((q) => Math.max(q.v || 0, q.real || 0, q.r ? q.r[1] : 0))) * 1.12;
+  const m = { l: 40, r: 8, t: 14, b: 26 }, bw = (W - m.l - m.r) / D.length, y = lin(0, top, H_ - m.b, m.t);
+  let g = '';
+  for (const v of nice(0, top, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 0)}</text>`;
+  D.forEach((q, i) => {
+    const x0 = m.l + i * bw;
+    if (q.v != null) g += `<rect x="${x0 + bw * 0.15}" y="${y(q.v)}" width="${bw * 0.7}" height="${y(0) - y(q.v)}" fill="${q.kind === 'past' ? '#e07b00' : '#f2b705'}" fill-opacity="${q.kind === 'past' ? 0.75 : 0.9}"/>`;
+    if (q.r) g += `<line x1="${x0 + bw / 2}" x2="${x0 + bw / 2}" y1="${y(q.r[0])}" y2="${y(q.r[1])}" stroke="${k_.ink}" stroke-width="1.5"/>`;
+    if (q.real != null) g += `<circle cx="${x0 + bw / 2}" cy="${y(q.real)}" r="4" fill="${k_.ink}"/>`;
+    g += `<text x="${x0 + bw / 2}" y="${H_ - 8}" text-anchor="middle" style="${q.d === today ? 'font-weight:700' : ''}">${esc(fmt({ weekday: 'narrow', day: 'numeric' }).format(new Date(q.d + 'T12:00:00Z')))}</text>`;
+  });
+  const sepI = D.findIndex((q) => q.kind === 'fut'); if (sepI > 0) g += `<line x1="${m.l + sepI * bw}" x2="${m.l + sepI * bw}" y1="${m.t}" y2="${H_ - m.b}" stroke="${k_.red}" stroke-dasharray="3 3"/>`;
+  g += `<text x="${m.l + 4}" y="${m.t - 2}" class="lab">kWh par jour</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { const i = Math.floor((px - m.l) / bw); if (i < 0 || i >= D.length) return null; const q = D[i]; return { x: m.l + i * bw + bw / 2, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fLong.format(new Date(q.d + 'T12:00:00Z')))}</span>${q.kind === 'past' ? 'Aurait dû produire' : 'Production attendue'} : <b style="font-size:13px">${num(q.v, 1)} kWh</b>${q.real != null ? `<br>Mesuré : ${num(q.real, 1)} kWh` : ''}${q.r ? `<br>Selon les modèles : ${num(q.r[0], 1)} à ${num(q.r[1], 1)} kWh` : ''}` }; });
+}
+// one year, hour by hour: last year's measured radiation, the household profile, the battery (simple strategy) and mean prices
+function yearSim() {
+  const Y = S.measured && S.measured.year; if (!Y || !Y.ghi) return null;
+  const t0 = new Date(Y.start).getTime(), P = batParams(), se = Math.sqrt(P.eff), buy = avgBuy(), sell = avgSell();
+  let soc = 0; const mon = [...Array(12)].map(() => ({ p: 0, self: 0, inj: 0, c: 0 })); const o = { p: 0, c: 0, self: 0, inj: 0, buy: 0 };
+  for (let i = 0; i < Y.ghi.length; i++) {
+    const t = t0 + i * 36e5, p = profKwh(PROF, t, Y.ghi[i] ?? 0, Y.temp[i]) || 0, c = consAt(t + 18e5);
+    let self = Math.min(p, c), surplus = p - self, need = c - self;
+    if (P.cap > 0 && surplus > 0) { const ch = Math.min(surplus, P.pw, (P.cap - soc) / se); soc += ch * se; surplus -= ch; }
+    if (P.cap > 0 && need > 0) { const dis = Math.min(need, P.pw, soc * se); soc -= dis / se; need -= dis; self += dis; }
+    const mo = localOf(t).mo;
+    mon[mo].p += p; mon[mo].self += Math.min(self, p + 1e9); mon[mo].inj += surplus; mon[mo].c += c;
+    o.p += p; o.c += c; o.self += self; o.inj += surplus; o.buy += need;
+  }
+  o.mon = mon; o.gain = o.self * buy + o.inj * sell; o.buyP = buy; o.sellP = sell; o.start = t0; o.cov = Y.coverage;
+  return o;
+}
+function drawYear(o) {
+  const sv = $('sYear'), W = sv.clientWidth, H_ = sv.clientHeight;
+  if (!o) { $('pYearFigs').innerHTML = ''; $('pYearNote').textContent = 'Rayonnement mesuré de l\'année écoulée indisponible pour ce run.'; if (W) sv.innerHTML = ''; return; }
+  const self = Math.min(o.self, o.p);
+  $('pYearFigs').innerHTML = [tile(num(o.p, 0) + ' kWh', 'Production', 'sur les 12 derniers mois'), tile(num(self / Math.max(o.p, 1e-9) * 100, 0) + ' %', 'Autoconsommation', `${num(o.inj, 0)} kWh injectés`), tile(num(Math.min(1, self / Math.max(o.c, 1e-9)) * 100, 0) + ' %', 'Autarcie', `${num(o.c, 0)} kWh consommés`), tile(num(o.gain, 0) + ' ' + CUR, 'Gain par an', 'courant non acheté + surplus vendu')].join('');
+  $('pYearNote').textContent = `Calcul heure par heure sur les 12 derniers mois avec le rayonnement mesuré, la consommation ${H.source === 'mesurée' ? 'du fichier' : 'd\'un ménage type de ' + num(+$('bCons').value, 0) + ' kWh'}, la batterie réglée plus bas (${num(+$('bCap').value || 0, 1)} kWh, sans stratégie de prix) et des prix moyens : ${num(o.buyP, 3)} ${CUR} à l'achat, ${num(o.sellP, 3)} ${CUR} à la vente. Modèle physique sans ombrage ni neige : comptez plutôt 5 à 10 % de moins.`;
+  if (!W) return;
+  const k_ = C(), mo = [...Array(12)].map((_, i) => { const d = new Date(o.start); d.setUTCMonth(d.getUTCMonth() + i); return d; }), order = mo.map((d) => +fmt({ month: 'numeric' }).format(d) - 1);
+  const top = Math.max(1, ...o.mon.map((q) => q.p)) * 1.12, m = { l: 46, r: 8, t: 14, b: 26 }, bw = (W - m.l - m.r) / 12, y = lin(0, top, H_ - m.b, m.t);
+  let g = '';
+  for (const v of nice(0, top, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 0)}</text>`;
+  order.forEach((mi, i) => { const q = o.mon[mi], x0 = m.l + i * bw, sf = Math.min(q.self, q.p); g += `<rect x="${x0 + bw * 0.12}" y="${y(q.p)}" width="${bw * 0.76}" height="${y(0) - y(q.p)}" fill="#f2b705" fill-opacity=".45"/><rect x="${x0 + bw * 0.12}" y="${y(sf)}" width="${bw * 0.76}" height="${y(0) - y(sf)}" fill="#d99a00"/><text x="${x0 + bw / 2}" y="${H_ - 8}" text-anchor="middle">${esc(fmt({ month: 'narrow' }).format(mo[i]))}</text>`; });
+  g += `<text x="${m.l + 4}" y="${m.t - 2}" class="lab">kWh par mois · foncé : utilisé sur place, clair : injecté</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { const i = Math.floor((px - m.l) / bw); if (i < 0 || i >= 12) return null; const q = o.mon[order[i]]; return { x: m.l + i * bw + bw / 2, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fmt({ month: 'long', year: 'numeric' }).format(mo[i]))}</span>Production : <b style="font-size:13px">${num(q.p, 0)} kWh</b><br>Utilisé sur place : ${num(Math.min(q.self, q.p), 0)} kWh<br>Injecté : ${num(q.inj, 0)} kWh<br>Consommation : ${num(q.c, 0)} kWh` }; });
+}
+for (const id of ['sPast', 'sYear']) new ResizeObserver(() => drawProfile()).observe($(id));
+drawProfile();
+
 
 // ---------------------------------------------------------------- weather at the place
 const W_ = S.weather || {};
 const wSrc = ['local', 'icon', 'ifs', 'aifs', 'arome', 'claef'].filter((k) => W_[k]);
 const wOn = {}; wSrc.forEach((k) => (wOn[k] = true));
 $('wChips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; wOn[b.dataset.m] = !wOn[b.dataset.m]; figs.forEach((f) => f()); };
-const wSeries = (k, v) => { const q = W_[k]; if (!q || !q.t) return null; const map = { T: 'T', rr: k === 'local' || k === 'icon' ? 'rr' : 'P', wind: 'wind', gust: 'gust', C: k === 'local' ? 'low' : 'C' }; const a = q[map[v]]; if (!a) return null; return { t: q.t.map((x) => new Date(x).getTime()), v: a, step: q.step_h || 1 }; };
+const wSeries = (k, v) => { const q = W_[k]; if (!q || !q.t) return null; const map = { T: 'T', rr: k === 'local' || k === 'icon' ? 'rr' : 'P', wind: 'wind', gust: 'gust', C: 'C' }; const a = q[map[v]]; if (!a) return null; return { t: q.t.map((x) => new Date(x).getTime()), v: a, step: q.step_h || 1 }; };
 function wChart(id, v, unit, nd, bars) {
   fig(id, (sv, W, H_) => {
     $('wChips').innerHTML = wSrc.map((k) => `<button data-m="${k}" aria-pressed="${wOn[k]}"><i style="background:${srcCol(k)}"></i>${esc(srcName(k).replace(' (ensoleillement prévu)', ''))}</button>`).join('');

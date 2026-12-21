@@ -25,8 +25,8 @@ from ogd import DATA, STAC, get, r1
 COL = "ch.meteoschweiz.ogd-local-forecasting"
 TZ = ZoneInfo("Europe/Zurich")
 HOURLY = ["tre200h0", "treq10h0", "treq90h0", "rre150h0", "rreq10h0", "rreq90h0", "fu3010h1", "fu3q90h1",
-          "sre000h0", "zprfr0hs", "nprolohs", "dkl010h0", "fu3010h0"]
-THREE_H = ["rp0003i0"]
+          "sre000h0", "zprfr0hs", "nprolohs", "npromths", "nprohihs", "dkl010h0", "fu3010h0"]
+THREE_H = ["rp0003i0", "jww003i0"]
 DAILY = ["tre200px", "tre200pn", "tre200dx", "tre200dn", "rka150p0", "rka150d0", "rreq10p0", "rreq90p0", "jp2000d0"]
 SYMBOLS = json.loads((Path(__file__).resolve().parent.parent / "geo" / "symbols_fr.json").read_text())
 
@@ -133,7 +133,34 @@ def pack_hourly(h: pd.DataFrame) -> dict:
     return {"t": [t.isoformat() for t in h.index], "T": col("tre200h0"), "T10": col("treq10h0"), "T90": col("treq90h0"),
             "rr": col("rre150h0"), "rr10": col("rreq10h0"), "rr90": col("rreq90h0"), "gust": col("fu3010h1", 0),
             "gust90": col("fu3q90h1", 0), "wind": col("fu3010h0", 0), "wdir": col("dkl010h0", 0), "sun": col("sre000h0", 0),
-            "zero": col("zprfr0hs", 0), "low": col("nprolohs", 0), "pop3": col("rp0003i0", 0)}
+            "zero": col("zprfr0hs", 0), "pop3": col("rp0003i0", 0), **clouds(h),
+            "sym3": [None if pd.isna(v) else int(v) for v in h["jww003i0"]] if "jww003i0" in h else []}
+
+
+def cloud_percent(v: pd.Series) -> pd.Series:
+    """Cloud cover in %, whatever the file's unit: a fraction (0-1), octas (0-8) or per cent."""
+    v = pd.to_numeric(v, errors="coerce")
+    mx = v.max(skipna=True)
+    if pd.isna(mx):
+        return v
+    return (v * 100 if mx <= 1.0 else v * 12.5 if mx <= 8.0 else v).clip(0, 100)
+
+
+def clouds(h: pd.DataFrame) -> dict:
+    """Low, middle and high cloud cover in %, and the total under random overlap."""
+    out, frac = {}, []
+    for k, c in (("low", "nprolohs"), ("mid", "npromths"), ("high", "nprohihs")):
+        if c in h:
+            pc = cloud_percent(h[c])
+            out[k] = [r1(v, 0) for v in pc]
+            frac.append(pc / 100)
+    if frac:
+        clear = np.ones(len(h))
+        for f in frac:
+            clear = clear * (1 - f.fillna(0).values)
+        tot = pd.Series(100 * (1 - clear), index=h.index).where(frac[0].notna())
+        out["C"] = [r1(v, 0) for v in tot]
+    return out
 
 
 def pack_daily(d: pd.DataFrame) -> list[dict]:

@@ -44,7 +44,11 @@ DEFAULT_CONFIG = {
     "weather_station": "PAY",
     "consumption_kwh_year": 4500, "profile": "menage",
     "battery_kwh": 0, "battery_kw": 3, "battery_eff": 0.92,
-    "price_buy": 0.30, "price_sell": 0.10, "currency": "CHF",
+    "price_buy": 0.30, "price_sell": 0.10266, "currency": "CHF",
+    # Groupe E: "vario" uses the dynamic VARIO price when it is published (else price_buy); "fixe" always price_buy.
+    # Sale: until the end of 2026 the quarterly OFEN price (price_sell) plus the guarantee of origin if sold to
+    # Groupe E (go_bonus, winter/summer); from 2027 the 15-minute market price, at least sell_min.
+    "tariff": "vario", "sell_mode": "auto", "go_bonus": [0.02, 0.005], "sell_min": 0.0, "eur_chf": 0.94,
     "loss_threshold": 0.7,
 }
 PROD_WORDS = ("prod", "energ", "yield", "ertrag", "erzeug", "solar", "pv", "kwh", "wh", "power", "puissance", "leistung", "gener")
@@ -421,7 +425,7 @@ def weather_series(brief: dict, code: str) -> dict:
     lf = {p["a"]: p for p in (brief.get("local") or {}).get("points", [])}
     if code in lf:
         p = lf[code]
-        out["local"] = {k: p.get(k) for k in ("t", "T", "T10", "T90", "rr", "rr90", "wind", "wdir", "gust", "sun", "low", "zero", "sym")}
+        out["local"] = {k: p.get(k) for k in ("t", "T", "T10", "T90", "rr", "rr90", "wind", "wdir", "gust", "sun", "low", "C", "zero", "sym3")}
         out["local"]["daily"] = p.get("daily")
     ch2 = (brief.get("icon") or {}).get("ch2") or {}
     if code in (ch2.get("plumes") or {}):
@@ -467,6 +471,7 @@ def household_profile(cfg: dict, cons: pd.DataFrame | None) -> dict:
         if c.index.to_series().diff().median() > pd.Timedelta(hours=1.5):
             cons = None
         else:
+            c = c.resample("1h").sum(min_count=1)  # 15-minute values add up to the hour
             loc = c.index.tz_convert(TZ)
             g = c.groupby([loc.month, loc.dayofweek >= 5, loc.hour]).mean()
             prof = [[[r1(float(g.get((m, we, h), np.nan)), 3) for h in range(24)] for we in (False, True)] for m in range(1, 13)]
@@ -555,6 +560,8 @@ def run(brief: dict, root: Path, cache: Path) -> dict:
             s = pd.Series(p, index=idx)
             day = s.groupby(idx.tz_convert(TZ).date).sum(min_count=1)
             fc[src] = {"t": [x.isoformat() for x in idx], "kwh": [None if not np.isfinite(v) else round(float(v), 3) for v in p],
+                       "ghi": [None if v is None or not np.isfinite(v) else round(float(v)) for v in pd.to_numeric(pd.Series(ghi), errors="coerce")],
+                       "temp": [None if v is None or not np.isfinite(v) else round(float(v), 1) for v in pd.to_numeric(pd.Series(temp), errors="coerce")],
                        "clear": [None if not np.isfinite(v) else round(float(v), 3) for v in cs],
                        "day": {k.isoformat(): r1(float(v), 1) for k, v in day.items() if np.isfinite(v)}}
         except Exception as e:
@@ -565,8 +572,114 @@ def run(brief: dict, root: Path, cache: Path) -> dict:
     out["household"] = household_profile(cfg, cons)
     if consf and consf.get("infos"):
         out["household"]["files"] = consf["infos"]
+    out["measured"] = measured_weather(cfg, hist)
+    out["prices"] = prices(cfg)
     archive_forecast(cache, fc)
     out["fc_check"] = check_forecasts(cache, prod["data"]["kwh"] if prod and "data" in prod else None)
+    return out
+
+
+# ---------------------------------------------------------------- measured radiation for the page's own estimates
+def measured_weather(cfg: dict, hist: pd.DataFrame | None = None) -> dict:
+    """Hourly radiation and temperature measured at the station: the last 8 days (to estimate what any
+    installation should have produced) and the last full 12 months (for a yearly yield)."""
+    now = pd.Timestamp.now(tz="UTC").floor("h")
+    try:
+        w = hist if hist is not None and len(hist) and hist.index.max() > now - pd.Timedelta(days=2) else None
+        if w is None or w.index.min() > now - pd.Timedelta(days=366):
+            w = weather_history(cfg.get("weather_station", "PAY"), now - pd.Timedelta(days=372), now)
+        w = w[~w.index.duplicated()].sort_index()
+        last = w[w.index > now - pd.Timedelta(days=8)]
+        y0 = (now - pd.Timedelta(days=365)).floor("D")
+        yr = w[(w.index >= y0) & (w.index < y0 + pd.Timedelta(days=365))].reindex(pd.date_range(y0, periods=365 * 24, freq="1h"))
+        ok = float(yr["ghi"].notna().mean()) if "ghi" in yr else 0.0
+        yr = yr.interpolate(limit=6)
+        return {"station": cfg.get("weather_station", "PAY"),
+                "last": {"t": [x.isoformat() for x in last.index], "ghi": [None if pd.isna(v) else round(float(v)) for v in last["ghi"]],
+                         "temp": [None if pd.isna(v) else round(float(v), 1) for v in last.get("temp", pd.Series(np.nan, index=last.index))]},
+                "year": {"start": y0.isoformat(), "coverage": round(ok, 3),
+                         "ghi": [None if pd.isna(v) else int(round(float(v))) for v in yr["ghi"]],
+                         "temp": [None if pd.isna(v) else round(float(v)) for v in yr.get("temp", pd.Series(np.nan, index=yr.index))]} if ok > 0.8 else None}
+    except Exception as e:
+        print(f"solar measured weather: {e}")
+        return {"error": f"{type(e).__name__}: {e}"[:200]}
+
+
+# ---------------------------------------------------------------- electricity prices (Groupe E)
+GROUPE_E = "https://api.tariffs.groupe-e.ch/v2/tariffs"
+SPOT = "https://api.energy-charts.info/price"
+
+
+def _hourly(t: list, v: list) -> tuple[list, list]:
+    s = pd.Series(v, index=pd.to_datetime(t, utc=True), dtype=float).dropna()
+    if s.empty:
+        return [], []
+    h = s.resample("1h").mean().dropna()
+    return [x.isoformat() for x in h.index], [round(float(x), 4) for x in h.values]
+
+
+def vario_prices(start: pd.Timestamp, end: pd.Timestamp) -> dict:
+    """Groupe E's dynamic tariff VARIO (integrated price: grid, energy and charges, CHF/kWh), 15-minute prices
+    published around 15:00-18:00 for the next day; returned as hourly means."""
+    from ogd import _session
+
+    r = _session.get(GROUPE_E, params={"start_timestamp": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "end_timestamp": end.strftime("%Y-%m-%dT%H:%M:%SZ")}, timeout=60)
+    r.raise_for_status()
+    js = r.json()
+    t, v = [], []
+    for e in js.get("prices", []):
+        val = next((x.get("value") for x in (e.get("integrated") or []) if isinstance(x, dict) and x.get("unit") == "CHF_kWh"), None)
+        if val is None and isinstance(e.get("integrated"), (int, float)):
+            val = e["integrated"]
+        if val is not None and e.get("start_timestamp"):
+            t.append(e["start_timestamp"])
+            v.append(float(val))
+    if not t:
+        raise RuntimeError("no VARIO price in the answer")
+    ht, hv = _hourly(t, v)
+    return {"t": ht, "v": hv, "published": js.get("publication_timestamp")}
+
+
+def spot_prices(start: pd.Timestamp, end: pd.Timestamp, eur_chf: float) -> dict:
+    """Swiss day-ahead market price (EPEX, bidding zone CH) from Energy-Charts (Fraunhofer ISE), CHF/kWh."""
+    from ogd import _session
+
+    js, last = {}, None
+    for url in (SPOT, SPOT.replace("/price", "/v2/price")):
+        try:
+            r = _session.get(url, params={"bzn": "CH", "start": int(start.timestamp()), "end": int(end.timestamp())}, timeout=60)
+            r.raise_for_status()
+            js = r.json()
+            if js.get("unix_seconds"):
+                break
+        except Exception as e:
+            last = e
+    if not js and last:
+        raise last
+    ts, pr = js.get("unix_seconds") or [], js.get("price") or []
+    if not ts:
+        raise RuntimeError("no spot price in the answer")
+    t = [pd.Timestamp(x, unit="s", tz="UTC").isoformat() for x in ts]
+    ht, hv = _hourly(t, [None if x is None else x / 1000 * eur_chf for x in pr])
+    return {"t": ht, "v": hv}
+
+
+def prices(cfg: dict) -> dict:
+    """What a kWh bought or sold is worth, hour by hour, for the page's battery and money sections."""
+    now = pd.Timestamp.now(tz="UTC").floor("h")
+    out = {"buy_fixed": cfg.get("price_buy"), "sell_fixed": cfg.get("price_sell"), "tariff": cfg.get("tariff", "vario"),
+           "sell_mode": cfg.get("sell_mode", "auto"), "sell_quarter": cfg.get("sell_quarter"), "go_bonus": cfg.get("go_bonus"),
+           "sell_min": cfg.get("sell_min", 0.0)}
+    try:
+        out["vario"] = vario_prices(now - pd.Timedelta(days=7), now + pd.Timedelta(days=2))
+    except Exception as e:
+        out["vario"] = {"error": f"{type(e).__name__}: {e}"[:200]}
+        print(f"solar prices VARIO: {e}")
+    try:
+        out["spot"] = spot_prices(now - pd.Timedelta(days=7), now + pd.Timedelta(days=2), float(cfg.get("eur_chf", 0.94)))
+    except Exception as e:
+        out["spot"] = {"error": f"{type(e).__name__}: {e}"[:200]}
+        print(f"solar prices spot: {e}")
     return out
 
 

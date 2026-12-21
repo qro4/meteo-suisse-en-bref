@@ -84,6 +84,18 @@ def climatology_cached(abbr: str, cache: Path) -> pd.DataFrame:
     return c
 
 
+def monthly_normals(clim: pd.DataFrame) -> dict:
+    """1991-2020 monthly mean temperature (°C) and precipitation total (mm) from the daily normals."""
+    month = pd.Series(pd.date_range("2001-01-01", "2001-12-31").month, index=range(1, 366))
+    c = clim.loc[1:365]
+    out = {}
+    if "tre200d0" in c:
+        out["T"] = [r1(v) for v in c["tre200d0"].groupby(month).mean()]
+    if "rre150d0" in c:
+        out["P"] = [r1(v, 0) for v in c["rre150d0"].groupby(month).sum()]
+    return out
+
+
 # ---------------------------------------------------------------- key stations
 def key_station(abbr: str, cache: Path, days: int = 8) -> dict:
     now = station_file(SMN, abbr, "t", "now")
@@ -115,6 +127,7 @@ def key_station(abbr: str, cache: Path, days: int = 8) -> dict:
         "Tanom": [r1(a - b) for a, b in zip(tail.get("tre200d0", []), clim["tre200d0"].reindex(doy).values)] if "tre200d0" in clim else [],
         "rrnorm": r1(clim["rre150d0"].reindex(doy).sum()) if "rre150d0" in clim else None,
         "sunnorm": r1(clim["sre000d0"].reindex(doy).sum() / (60 if clim["sre000d0"].max() > 24 else 1)) if "sre000d0" in clim else None,
+        "mnorm": monthly_normals(clim),
     }
     return out
 

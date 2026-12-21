@@ -543,9 +543,11 @@ def test_solar_daily_and_monthly_paths(tmp_path):
     assert Mm["kind"] == "physics" and 5 < Mm["physics"]["kwp_eff"] < 12
 
 
-def test_solar_run_without_data_falls_back_to_physics(tmp_path):
+def test_solar_run_without_data_falls_back_to_physics(tmp_path, monkeypatch):
     import solar_app
 
+    monkeypatch.setattr(solar_app, "measured_weather", lambda cfg, hist=None: {"error": "offline"})
+    monkeypatch.setattr(solar_app, "prices", lambda cfg: {"vario": {"error": "offline"}})
     out = solar_app.run({}, tmp_path, tmp_path / "cache")
     assert out["model"]["kind"] == "physics"
     assert (tmp_path / "solar" / "config.json").exists()
@@ -560,3 +562,88 @@ def test_solar_page_builds(tmp_path):
     out = build_site.build_solar(tmp_path, tmp_path / "site", "<html><style>body{}</style></html>")
     html = out.read_text()
     assert "/*__SOLAR__*/" not in html and "/*__STYLE__*/" not in html and "Domdidier" in html
+
+
+def test_ecmwf_run_accepts_text_site_dir(tmp_path, monkeypatch):
+    """isolated.run passes Path arguments as text: ecmwf_maps.run must turn them back into paths."""
+    import ecmwf_maps
+
+    paths = []
+
+    def fake_render(f, lat, lon, s, prod, path):
+        paths.append(path / "x")  # fails on text, as in the run of 21 December 2026
+        return True
+
+    monkeypatch.setattr(ecmwf_maps, "fetch_model", lambda key, steps, tmp: ({}, None, None, None, []))
+    monkeypatch.setattr(ecmwf_maps, "render", fake_render)
+    monkeypatch.setattr(ecmwf_maps, "point_series", lambda *a: {})
+    monkeypatch.setattr(ecmwf_maps, "soil", lambda tmp: {"error": "offline"})
+    out = ecmwf_maps.run(str(tmp_path))
+    assert paths and all(isinstance(p, Path) for p in paths)
+    assert all(len(v) == len(ecmwf_maps.MAP_STEPS) for m in out["models"].values() for v in m["frames"].values())
+
+
+# ---------------------------------------------------------------- round 7
+def test_cloud_units_are_normalised():
+    lf = local_forecast
+    assert list(lf.cloud_percent(pd.Series([0, 0.5, 1.0]))) == [0, 50, 100]
+    assert list(lf.cloud_percent(pd.Series([0, 4, 8]))) == [0, 50, 100]
+    assert list(lf.cloud_percent(pd.Series([0, 55, 100]))) == [0, 55, 100]
+    h = pd.DataFrame({"nprolohs": [1.0, 0.0], "npromths": [0.0, 0.5], "nprohihs": [0.0, 0.5]})
+    c = lf.clouds(h)
+    assert c["low"] == [100, 0] and c["C"] == [100, 75]
+
+
+def test_region_groups_point_to_known_places():
+    known = {s[0] for s in geo.STATIONS} | {p[0] for p in geo.PLACES}
+    for name, codes in geo.REGION_GROUPS.items():
+        assert codes and set(codes) <= known, name
+    assert len({p[5] for p in geo.PLACES}) == len(geo.PLACES)  # one postal code per place
+
+
+def test_monthly_normals_from_daily_climatology():
+    doy = range(1, 367)
+    clim = pd.DataFrame({"tre200d0": [10 - 9 * np.cos(2 * np.pi * (d - 15) / 365) for d in doy], "rre150d0": [3.0] * 366}, index=list(doy))
+    n = observations.monthly_normals(clim)
+    assert len(n["T"]) == 12 and n["T"][0] < 3 and n["T"][6] > 17
+    assert n["P"][0] == 93 and n["P"][1] == 84
+
+
+def test_seasonal_output_names_regions_and_reference():
+    import seasonal
+
+    out = seasonal.summarise({"Arc lémanique": {"T": [0.5, 1.0], "P": [10, -5]}}, ["2027-01", "2027-02"], "test", "2027-01-01")
+    assert out["reference"] == "1993–2016" and out["stations"]["Arc lémanique"] == ["GVE"]
+    assert "Léman et Genève" not in seasonal.REGIONS
+
+
+def test_vario_prices_parse_v2_answer(monkeypatch):
+    import ogd
+    import solar_app
+
+    t0 = pd.Timestamp("2026-12-21T00:00:00+01:00")
+    prices = [{"start_timestamp": (t0 + pd.Timedelta(minutes=15 * k)).isoformat(), "end_timestamp": (t0 + pd.Timedelta(minutes=15 * (k + 1))).isoformat(),
+               "integrated": [{"unit": "CHF_kWh", "value": 0.20 + 0.01 * k}], "grid": [{"unit": "CHF_kWh", "value": 0.1}]} for k in range(8)]
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"publication_timestamp": "2026-12-20T15:00:00+01:00", "prices": prices}
+
+    monkeypatch.setattr(ogd._session, "get", lambda *a, **k: R())
+    v = solar_app.vario_prices(t0, t0 + pd.Timedelta(hours=2))
+    assert len(v["t"]) == 2 and abs(v["v"][0] - 0.215) < 1e-9 and abs(v["v"][1] - 0.255) < 1e-9
+
+
+def test_measured_weather_gives_last_days_and_a_year(monkeypatch):
+    import solar_app
+
+    now = pd.Timestamp.now(tz="UTC").floor("h")
+    idx = pd.date_range(now - pd.Timedelta(days=380), now, freq="1h")
+    w = pd.DataFrame({"ghi": np.clip(np.sin((idx.hour - 6) / 12 * np.pi), 0, None) * 500, "temp": 10.0}, index=idx)
+    monkeypatch.setattr(solar_app, "weather_history", lambda st, a, b: w[(w.index >= a) & (w.index <= b)])
+    out = solar_app.measured_weather(dict(solar_app.DEFAULT_CONFIG))
+    assert len(out["year"]["ghi"]) == 365 * 24 and out["year"]["coverage"] > 0.99
+    assert 7 * 24 <= len(out["last"]["t"]) <= 8 * 24
