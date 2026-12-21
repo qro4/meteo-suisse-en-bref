@@ -11,7 +11,10 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import json
+
 import numpy as np
+import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from geo import CITIES, PLACES, point, PRECIP_COLORS, PRECIP_LEVELS, PROB_COLORS, PROB_LEVELS, STATIONS, WIN, ch_mask, draw_map, target_grid, wgs84_to_lv95  # noqa: E402
@@ -434,6 +437,29 @@ def fog_demo():
     return {"ref": NOW.replace(hour=6, minute=0).isoformat(), "h": hs, "regions": regions, "members": 21, "threshold": fog.THRESH}
 
 
+def solar_demo_page(brief: dict) -> dict:
+    """The installation page from a synthetic installation, run through the real learning code."""
+    import tempfile
+
+    import solar_app
+    import solar_demo
+
+    w = solar_demo.weather()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "solar" / "production").mkdir(parents=True)
+        (root / "solar" / "config.json").write_text(json.dumps({**solar_app.DEFAULT_CONFIG, "kwp": 9, "battery_kwh": 5}))
+        solar_demo.export_csv(solar_demo.production(w), root / "solar" / "production" / "export_onduleur_2025-2026.csv")
+        orig = solar_app.weather_history
+        solar_app.weather_history = lambda station, a, b: w[(w.index >= a - pd.Timedelta(days=1)) & (w.index <= b + pd.Timedelta(days=1))]
+        try:
+            out = solar_app.run(brief, root, root / "cache")
+        finally:
+            solar_app.weather_history = orig
+    out["demo"] = True
+    return out
+
+
 def build(out: Path, site: Path | None = None):
     site = site or out.parent.parent / "_site"
     key = key_stations()
@@ -442,6 +468,7 @@ def build(out: Path, site: Path | None = None):
              "now": now_points(key), "key": key, "radar": radar(), "sounding": {"error": "no sounding csv among 1 items (assets: {'pay': []}); MeteoSwiss lists radio soundings as arriving by the end of January 2027"}, "local": lf, "icon": icon(lf), "climate": climate(),
              "ecmwf": ecmwf_demo(lf, site), "regional": regional_demo(lf), "nowcast": nowcast_demo(site), "fog": fog_demo(), "seasonal": seasonal_demo(), "verify": verify_demo()}
     save_json(brief, out)
+    save_json(solar_demo_page(brief), out.parent / "solar.json")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1 @@
+Déposez ici les exports de production de l'installation (CSV ou Excel, par 15 min, heure, jour ou mois).

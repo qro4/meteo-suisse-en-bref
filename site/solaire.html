@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon installation solaire</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>/*__STYLE__*/</style>
+<style>
+.back{font-size:14px;font-weight:600;text-decoration:none;color:var(--blue)}
+.back:hover{color:var(--red)}
+.calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px;margin:10px 0 14px}
+.calc label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mute)}
+.calc input,.calc select{font:inherit;font-size:15px;color:var(--ink);padding:6px 8px;border:2px solid var(--ink);background:var(--bg)}
+.pvt td,.pvt th{min-width:58px;text-align:center;font-variant-numeric:tabular-nums;padding:6px 4px}
+.pvt td.n,.pvt th.n{text-align:left;min-width:9em}
+.win{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.win div{border-top:3px solid #f2b705;padding:8px 0}
+.win b{display:block;font-size:20px}
+.win span{color:var(--mute);font-size:14px}
+.flag td{padding:5px 8px}
+.shade{display:grid;gap:1px;font-size:11px}
+.shade div{height:18px;text-align:center;line-height:18px}
+.steps li{margin:6px 0}
+code{background:var(--soft);padding:1px 5px;font-size:.92em}
+</style>
+</head>
+<body>
+<header class="band top"><div class="wrap">
+  <a class="back" href="../">← La météo suisse en bref</a>
+  <h1 id="title">Mon installation solaire</h1>
+  <p class="lede" id="lede">Chargement…</p>
+  <div class="figs" id="figs"></div>
+</div></header>
+<nav class="nav" aria-label="Sections">  <a href="#prod">Production prévue</a><a href="#heures">Meilleures heures</a><a href="#batterie">Autoconsommation</a><a href="#argent">Bilan</a><a href="#meteo">Météo</a><a href="#modele">Le modèle</a><a href="#pertes">Pertes</a><a href="#donnees">Données</a></nav>
+<main>
+
+<section class="band" id="prod"><div class="wrap">
+  <h2>Production prévue</h2>
+  <p class="lead" id="prodLead"></p>
+  <div class="ctrl"><div class="seg" id="prodDays" role="group" aria-label="Période"><button aria-pressed="true" data-v="3">3 jours</button><button aria-pressed="false" data-v="7">7 jours</button></div></div>
+  <div class="chips" id="prodChips"></div>
+  <div class="fig" style="min-height:320px"><svg id="sProd"></svg></div>
+  <p class="note">Courbes : production horaire prévue par le modèle appris, appliqué au rayonnement de chaque prévision. Bande grise : écart entre les prévisions. Pointillé : ciel clair, le maximum que l'installation peut produire.</p>
+  <div class="scroll"><table class="pvt" id="prodTab"></table></div>
+</div></section>
+
+<section class="band" id="heures"><div class="wrap">
+  <h2>Les meilleures heures pour consommer</h2>
+  <p class="lead">Les créneaux où la production dépasse le plus la consommation habituelle de la maison : le moment de lancer une machine, de charger la voiture ou de chauffer l'eau avec son propre courant.</p>
+  <div class="calc" style="max-width:640px">
+    <label>Appareil<select id="hApp">
+      <option value="2,0.8">Lave-linge ou lave-vaisselle (2 h, 0,8 kW)</option>
+      <option value="3,1.5">Chauffe-eau ou pompe à chaleur (3 h, 1,5 kW)</option>
+      <option value="4,3.7">Voiture électrique, prise renforcée (4 h, 3,7 kW)</option>
+      <option value="3,7.4">Voiture électrique, borne 7 kW (3 h, 7,4 kW)</option>
+    </select></label>
+    <label>Horizon<select id="hHor"><option value="24">24 heures</option><option value="48" selected>48 heures</option><option value="72">72 heures</option></select></label>
+  </div>
+  <div class="win" id="hWin"></div>
+</div></section>
+
+<section class="band" id="batterie"><div class="wrap">
+  <h2>Autoconsommation et batterie</h2>
+  <p class="lead" id="batLead"></p>
+  <div class="calc">
+    <label>Consommation annuelle, kWh<input id="bCons" type="number" min="500" max="50000" step="100"></label>
+    <label>Batterie, kWh (0 = aucune)<input id="bCap" type="number" min="0" max="100" step="0.5"></label>
+    <label>Puissance de la batterie, kW<input id="bPow" type="number" min="0.5" max="30" step="0.5"></label>
+    <label>Rendement aller-retour, %<input id="bEff" type="number" min="60" max="100" step="1"></label>
+  </div>
+  <div class="figs" id="batFigs"></div>
+  <div class="fig" style="min-height:300px"><svg id="sBat"></svg></div>
+  <div class="scroll"><table class="pvt" id="batTab"></table></div>
+  <p class="note" id="batNote"></p>
+</div></section>
+
+<section class="band" id="argent"><div class="wrap">
+  <h2>Bilan financier</h2>
+  <div class="calc" style="max-width:640px">
+    <label>Prix d'achat du courant, par kWh<input id="fBuy" type="number" min="0" max="2" step="0.01"></label>
+    <label>Prix de reprise du surplus, par kWh<input id="fSell" type="number" min="0" max="2" step="0.01"></label>
+  </div>
+  <div class="figs" id="finFigs"></div>
+  <h3>Ces derniers mois</h3>
+  <div class="fig" style="min-height:260px"><svg id="sFin"></svg></div>
+  <p class="note" id="finNote"></p>
+</div></section>
+
+<section class="band" id="meteo"><div class="wrap">
+  <h2 id="meteoT">La météo à Domdidier</h2>
+  <p class="lead">Les prévisions des différents modèles au même endroit. Survolez les graphiques pour lire les valeurs.</p>
+  <div class="chips" id="wChips"></div>
+  <div class="grid2">
+    <div class="panel"><h3>Température, °C</h3><div class="fig" style="min-height:240px"><svg id="sWT"></svg></div></div>
+    <div class="panel"><h3>Précipitations, mm par heure</h3><div class="fig" style="min-height:240px"><svg id="sWP"></svg></div></div>
+    <div class="panel"><h3>Vent moyen et rafales, km/h</h3><div class="fig" style="min-height:240px"><svg id="sWW"></svg></div></div>
+    <div class="panel"><h3>Nébulosité, %</h3><div class="fig" style="min-height:240px"><svg id="sWC"></svg></div></div>
+  </div>
+  <div class="scroll"><table class="pvt" id="wTab"></table></div>
+</div></section>
+
+<section class="band" id="modele"><div class="wrap">
+  <h2>Ce que le modèle a appris de l'installation</h2>
+  <p class="lead" id="modLead"></p>
+  <div class="figs" id="modFigs"></div>
+  <div class="grid2">
+    <div class="panel"><h3>Production mensuelle : mesurée et modélisée</h3><div class="fig" style="min-height:260px"><svg id="sMon"></svg></div></div>
+    <div class="panel"><h3>Ombrage appris selon la position du soleil</h3>
+      <div class="scroll"><div class="shade" id="shade"></div></div>
+      <p class="note">Par ciel clair, rapport entre la production mesurée et celle d'une installation sans obstacle de même orientation, selon l'azimut (horizontal) et la hauteur du soleil (vertical). Bleu foncé : ombre (rapport bas) ; jaune : conforme ou mieux. Cases vides : pas assez d'heures.</p></div>
+  </div>
+  <div class="panel" style="margin-top:18px"><h3>Jour par jour : mesuré et attendu</h3><div class="fig" style="min-height:260px"><svg id="sDay"></svg></div></div>
+  <div class="panel" style="margin-top:18px"><h3>Fiabilité des prévisions de production passées</h3><p class="note" id="fcNote"></p><div class="rows" id="fcRows"></div></div>
+</div></section>
+
+<section class="band" id="pertes"><div class="wrap">
+  <h2>Suivi des pertes</h2>
+  <p class="lead" id="lossLead"></p>
+  <div class="fig" style="min-height:240px"><svg id="sLoss"></svg></div>
+  <div class="scroll"><table class="flag" id="lossTab"></table></div>
+</div></section>
+
+<section class="band" id="donnees"><div class="wrap">
+  <h2>Vos données</h2>
+  <p class="lead" id="dataLead"></p>
+  <ol class="steps">
+    <li>Exportez la production depuis le portail de l'onduleur ou du gestionnaire de réseau (SolarEdge, Fronius, Huawei, SMA, Enphase, Groupe E…), idéalement par 15 minutes ou par heure, sur au moins une année.</li>
+    <li>Sur GitHub, ouvrez le dossier <code>solar/production</code> du dépôt, puis « Add file » → « Upload files » et déposez le fichier (CSV ou Excel). Plusieurs fichiers sont réunis automatiquement.</li>
+    <li>Facultatif : déposez la consommation de la maison dans <code>solar/consumption</code>, et adaptez <code>solar/config.json</code> (puissance, inclinaison, orientation, batterie, tarifs).</li>
+    <li>À la mise à jour suivante (quatre fois par jour), le modèle apprend à nouveau. Ajoutez les nouvelles données de temps en temps : le suivi des pertes et la fiabilité des prévisions s'améliorent.</li>
+  </ol>
+  <p class="note">La page reconnaît la colonne de date, l'unité (Wh, kWh, W, kW), les compteurs cumulés et l'heure d'été. Attention : le dépôt est public, ces fichiers sont donc visibles par tous.</p>
+  <div class="rows" id="dataFiles"></div>
+</div></section>
+
+</main>
+<footer class="band"><div class="wrap"><p class="note" id="foot"></p></div></footer>
+
+<script>window.SOLAR = /*__SOLAR__*/null; window.GEO = /*__GEO__*/null;</script>
+<script>
+{
+const S = window.SOLAR || {}, G = window.GEO || {};
+const TZ = 'Europe/Zurich', LOC = 'fr-CH';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const css = getComputedStyle(document.documentElement);
+const C = () => ({ red: css.getPropertyValue('--red').trim() || '#e4002b', blue: css.getPropertyValue('--blue').trim() || '#1f5fa8', ink: css.getPropertyValue('--ink').trim() || '#111', mute: css.getPropertyValue('--mute').trim() || '#666', rule: css.getPropertyValue('--rule').trim() || '#ddd', soft: css.getPropertyValue('--soft').trim() || '#f2f2f2' });
+const fmt = (o) => new Intl.DateTimeFormat(LOC, Object.assign({ timeZone: TZ }, o));
+const fDay = fmt({ weekday: 'short', day: 'numeric' }), fHM = fmt({ hour: '2-digit', minute: '2-digit' }), fTip = fmt({ weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }), fLong = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+const hourCH = (t) => parseInt(fmt({ hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)), 10);
+const num = (v, nd = 1, sign = false) => { if (v == null || isNaN(v)) return '–'; let t = Number(v).toFixed(nd); if (/^-0[.,]?0*$/.test(t)) t = t.slice(1); return (sign && +t > 0 ? '+' : '') + t.replace('.', ',').replace('-', '−'); };
+const mean = (a) => { const f = a.filter((v) => v != null && !isNaN(v)); return f.length ? f.reduce((x, y) => x + y, 0) / f.length : null; };
+const sum = (a) => a.reduce((x, y) => x + (y || 0), 0);
+const lin = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / (d1 - d0)) * (r1 - r0);
+const path = (xs, ys) => { let d = '', pen = false; for (let i = 0; i < xs.length; i++) { if (ys[i] == null || isNaN(ys[i])) { pen = false; continue; } d += (pen ? 'L' : 'M') + xs[i].toFixed(1) + ',' + ys[i].toFixed(1); pen = true; } return d; };
+const nice = (lo, hi, n = 4) => { const st = Math.pow(10, Math.floor(Math.log10((hi - lo) / n || 1))); const step = [1, 2, 2.5, 5, 10].map((m) => m * st).find((s) => (hi - lo) / s <= n) || st * 10; const a = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) a.push(+v.toFixed(6)); return a; };
+const tile = (v, k, c) => `<div class="fg"><div class="v">${v}</div><div class="k">${esc(k)}</div><div class="c">${esc(c)}</div></div>`;
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } } };
+const figs = [];
+function fig(id, draw) { const s = $(id); const f = () => { if (s.clientWidth) draw(s, s.clientWidth, s.clientHeight); }; figs.push(f); new ResizeObserver(f).observe(s); }
+const TIP = document.createElement('div'); TIP.className = 'tip'; document.body.appendChild(TIP);
+function hover(sv, info) {
+  sv.classList.add('hv');
+  const hide = () => { TIP.style.display = 'none'; const l = sv.querySelector('.hovl'); if (l) l.remove(); };
+  const move = (e) => {
+    const r = sv.getBoundingClientRect(), it = info(e.clientX - r.left, e.clientY - r.top);
+    if (!it) { hide(); return; }
+    let l = sv.querySelector('.hovl');
+    if (!l) { l = document.createElementNS('http://www.w3.org/2000/svg', 'line'); l.setAttribute('class', 'hovl'); l.setAttribute('stroke', C().ink); l.setAttribute('stroke-dasharray', '2 2'); sv.appendChild(l); }
+    l.setAttribute('x1', it.x); l.setAttribute('x2', it.x); l.setAttribute('y1', it.y0 ?? 0); l.setAttribute('y2', it.y1 ?? r.height);
+    TIP.innerHTML = it.html; TIP.style.display = 'block';
+    const w = TIP.offsetWidth, h = TIP.offsetHeight;
+    TIP.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14 + (e.clientX + 14 + w > window.innerWidth ? -w - 28 : 0)) + 'px';
+    TIP.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, e.clientY - h - 12)) + 'px';
+  };
+  sv.onpointermove = move; sv.onpointerdown = move; sv.onpointerleave = hide;
+}
+const nearestIdx = (arr, v) => { let b = 0, d = Infinity; for (let i = 0; i < arr.length; i++) { const dd = Math.abs(arr[i] - v); if (dd < d) { d = dd; b = i; } } return b; };
+const cfg = S.config || {};
+const CUR = cfg.currency || 'CHF';
+const SRC = [['local', 'MétéoSuisse (ensoleillement prévu)', '#e4002b'], ['ifs', 'IFS, ECMWF', '#1f5fa8'], ['aifs', 'AIFS, ECMWF (IA)', '#0f8b8d'], ['arome', 'AROME France', '#7a3fb0'], ['claef', 'C-LAEF, GeoSphere', '#d07000'], ['icon', 'ICON-CH2-EPS', '#111111']];
+const srcName = (k) => (SRC.find((x) => x[0] === k) || [k, k])[1], srcCol = (k) => (SRC.find((x) => x[0] === k) || [k, k, '#888'])[2];
+const FC = S.forecast || {};
+const avail = SRC.map((x) => x[0]).filter((k) => FC[k] && Object.keys(FC[k].day).some((d) => d >= dayKey.format(new Date()) && FC[k].day[d] != null));
+const best = avail.includes('local') ? 'local' : avail[0];
+const place = cfg.place || 'Domdidier';
+document.title = `${cfg.name || 'Mon installation'}, ${place}`;
+$('title').textContent = `${cfg.name || 'Mon installation solaire'} · ${place}`;
+$('meteoT').textContent = `La météo à ${place}`;
+
+// hourly series of a source as [{t, kwh, clear}]
+const series = (k) => { const q = FC[k]; return q ? q.t.map((x, i) => ({ t: new Date(x).getTime() + 1800e3, kwh: q.kwh[i], clear: q.clear[i] })) : []; };
+const today = dayKey.format(new Date()), tomorrow = dayKey.format(new Date(Date.now() + 864e5));
+
+// ---------------------------------------------------------------- header
+{
+  const b = best ? FC[best].day : {};
+  const parts = [];
+  if (best && b[today] != null) parts.push(`Aujourd'hui, l'installation devrait produire environ ${num(b[today], 1)} kWh, demain ${num(b[tomorrow], 1)} kWh (${srcName(best)}).`);
+  else parts.push('Pas encore de prévision de production pour ce run.');
+  const mk = S.model || {};
+  if (mk.kind === 'hourly') parts.push(`Le modèle a appris l'installation sur ses données horaires : il explique ${num((mk.score.r2_day_ml || 0) * 100, 0)} % des variations de production d'un jour à l'autre sur des mois qu'il n'avait pas vus.`);
+  else if (mk.kind === 'daily') parts.push('Le modèle a appris l\'installation sur ses données journalières.');
+  else parts.push('Aucune donnée de production pour l\'instant : la prévision repose sur la physique seule, avec la puissance et l\'orientation de config.json. Ajoutez vos exports pour que le modèle apprenne l\'installation.');
+  $('lede').textContent = parts.join(' ');
+  const days7 = best ? Object.keys(b).filter((k) => k >= today).slice(0, 7) : [];
+  $('figs').innerHTML = [
+    tile(S.now ? num(S.now.kw, 2) + ' kW' : '–', 'Maintenant', S.now ? `d'après le rayonnement mesuré à Payerne, ${fHM.format(new Date(S.now.time))}` : 'mesure indisponible'),
+    tile(num(b[today], 1) + ' kWh', "Aujourd'hui", srcName(best || '')),
+    tile(num(b[tomorrow], 1) + ' kWh', 'Demain', srcName(best || '')),
+    tile(num(sum(days7.map((k) => b[k])), 0) + ' kWh', '7 jours', 'prévision cumulée'),
+  ].join('');
+}
+
+// ---------------------------------------------------------------- production forecast
+const on = {}; avail.forEach((k) => (on[k] = true));
+let nDays = 3;
+$('prodDays').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; nDays = +b.dataset.v; for (const x of $('prodDays').children) x.setAttribute('aria-pressed', x === b); figs.forEach((f) => f()); };
+$('prodChips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; on[b.dataset.m] = !on[b.dataset.m]; figs.forEach((f) => f()); };
+if (avail.length) {
+  const mx = Object.fromEntries(avail.map((k) => [k, Math.max(...Object.values(FC[k].day))]));
+  const lo = Math.min(...avail.map((k) => FC[k].day[tomorrow] ?? Infinity)), hi = Math.max(...avail.map((k) => FC[k].day[tomorrow] ?? -Infinity));
+  $('prodLead').textContent = isFinite(lo) ? `Demain, les prévisions vont de ${num(lo, 1)} à ${num(hi, 1)} kWh selon le modèle météo. L'écart vient surtout du brouillard et des nuages bas, que les modèles voient différemment.` : '';
+  const days = [...new Set(avail.flatMap((k) => Object.keys(FC[k].day)))].filter((k) => k >= today).sort().slice(0, 10);
+  const top = Math.max(...avail.flatMap((k) => days.map((d) => FC[k].day[d] || 0)), 1);
+  const clear = (d) => { const s = series(best).filter((r) => dayKey.format(new Date(r.t)) === d); return s.length ? sum(s.map((r) => r.clear)) : null; };
+  $('prodTab').innerHTML = `<thead><tr><th class="n">kWh par jour</th>${days.map((d) => `<th>${esc(fDay.format(new Date(d + 'T12:00:00Z')))}</th>`).join('')}</tr></thead><tbody>` +
+    avail.map((k) => `<tr><td class="n"><span style="color:${srcCol(k)}">■</span> ${esc(srcName(k))}</td>${days.map((d) => { const v = FC[k].day[d]; return `<td style="background:color-mix(in srgb,#f2b705 ${v == null ? 0 : Math.round(Math.min(1, v / top) * 80)}%,var(--bg))">${num(v, 1)}</td>`; }).join('')}</tr>`).join('') +
+    `<tr><td class="n">Ciel clair</td>${days.map((d) => `<td class="note">${num(clear(d), 1)}</td>`).join('')}</tr></tbody>`;
+}
+fig('sProd', (sv, W, H) => {
+  $('prodChips').innerHTML = avail.map((k) => `<button data-m="${k}" aria-pressed="${on[k]}"><i style="background:${srcCol(k)}"></i>${esc(srcName(k))}</button>`).join('');
+  const k_ = C(), vis = avail.filter((k) => on[k]);
+  if (!vis.length) { sv.innerHTML = ''; return; }
+  const t0 = new Date(today + 'T00:00:00').getTime(), t1 = t0 + nDays * 864e5;
+  const S_ = Object.fromEntries(vis.map((k) => [k, series(k).filter((r) => r.t >= t0 && r.t <= t1)]));
+  const ref = series(best || vis[0]).filter((r) => r.t >= t0 && r.t <= t1);
+  const ymax = Math.max(0.5, ...ref.map((r) => r.clear || 0), ...vis.flatMap((k) => S_[k].map((r) => r.kwh || 0))) * 1.1;
+  const m = { l: 44, r: 12, t: 12, b: 26 }, x = lin(t0, t1, m.l, W - m.r), y = lin(0, ymax, H - m.b, m.t);
+  let g = '';
+  for (const v of nice(0, ymax, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, v < 10 ? 1 : 0)}</text>`;
+  for (let t = t0; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H - m.b}"/><text x="${x(t + 432e5)}" y="${H - 7}" text-anchor="middle">${esc(nDays > 3 ? fDay.format(new Date(t + 432e5)) : fmt({ weekday: 'long', day: 'numeric' }).format(new Date(t + 432e5)))}</text>`;
+  // spread band between the sources, hour by hour
+  const hrs = ref.map((r) => r.t);
+  const lohi = hrs.map((t) => { const v = vis.map((k) => { const s = S_[k]; const i = nearestIdx(s.map((r) => r.t), t); return s[i] && Math.abs(s[i].t - t) < 1800e3 ? s[i].kwh : null; }).filter((v) => v != null); return v.length > 1 ? [Math.min(...v), Math.max(...v)] : null; });
+  const up = hrs.map((t, i) => (lohi[i] ? y(lohi[i][1]) : null)), dn = hrs.map((t, i) => (lohi[i] ? y(lohi[i][0]) : null));
+  let band = ''; hrs.forEach((t, i) => { if (up[i] != null) band += (band ? 'L' : 'M') + x(t).toFixed(1) + ',' + up[i].toFixed(1); }); for (let i = hrs.length - 1; i >= 0; i--) if (dn[i] != null) band += 'L' + x(hrs[i]).toFixed(1) + ',' + dn[i].toFixed(1);
+  if (band) g += `<path d="${band}Z" fill="${k_.mute}" fill-opacity=".15"/>`;
+  g += `<path d="${path(ref.map((r) => x(r.t)), ref.map((r) => (r.clear == null ? null : y(r.clear))))}" fill="none" stroke="${k_.mute}" stroke-dasharray="4 3"/>`;
+  for (const k of vis) g += `<path d="${path(S_[k].map((r) => x(r.t)), S_[k].map((r) => (r.kwh == null ? null : y(r.kwh))))}" fill="none" stroke="${srcCol(k)}" stroke-width="${k === best ? 2.6 : 1.6}"/>`;
+  const nx = x(Date.now()); if (nx > m.l && nx < W - m.r) g += `<line x1="${nx}" x2="${nx}" y1="${m.t}" y2="${H - m.b}" stroke="${k_.red}" stroke-dasharray="3 3"/>`;
+  g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh par heure</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => {
+    if (px < m.l || px > W - m.r) return null;
+    const tm = t0 + (px - m.l) / (W - m.r - m.l) * (t1 - t0), i0 = nearestIdx(hrs, tm);
+    const rows = vis.map((k) => { const s = S_[k], i = nearestIdx(s.map((r) => r.t), tm); return s[i] && Math.abs(s[i].t - tm) < 3600e3 ? `<span style="color:${srcCol(k)};filter:brightness(1.6)">■</span> ${esc(srcName(k))} : <b style="font-size:13px">${num(s[i].kwh, 2)} kWh</b><br>` : ''; }).join('');
+    return { x: x(hrs[i0]), y0: m.t, y1: H - m.b, html: `<span class="tm">${esc(fTip.format(new Date(hrs[i0] - 1800e3)))}–${esc(fHM.format(new Date(hrs[i0] + 1800e3)))}</span>${rows}Ciel clair : ${num(ref[i0].clear, 2)} kWh` };
+  });
+});
+
+// ---------------------------------------------------------------- household, battery, money (settings kept in the browser)
+const H = S.household || {};
+const setting = (id, key, def) => { const v = store.get('sol.' + key); $(id).value = v != null ? v : def; $(id).oninput = () => { store.set('sol.' + key, $(id).value); recompute(); }; };
+const profileScale = () => { const y = +$('bCons').value || 4500; return H.source === 'mesurée' || !H.year_kwh ? (H.source === 'mesurée' ? 1 : y / 4500) : y / H.year_kwh; };
+const consAt = (t) => { const d = new Date(t - 1800e3), parts = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, month: 'numeric', weekday: 'short', hour: 'numeric', hourCycle: 'h23' }).formatToParts(d); const mo = +parts.find((p) => p.type === 'month').value, wd = parts.find((p) => p.type === 'weekday').value, hr = +parts.find((p) => p.type === 'hour').value; const we = wd === 'Sat' || wd === 'Sun' ? 1 : 0; const v = H.kwh && H.kwh[mo - 1] ? H.kwh[mo - 1][we][hr] : 0.45; return (v ?? 0.45) * profileScale(); };
+let SIM = [];
+function simulate() {
+  const cap = Math.max(0, +$('bCap').value || 0), pw = Math.max(0.1, +$('bPow').value || 3), eff = Math.min(1, Math.max(0.5, (+$('bEff').value || 92) / 100)), se = Math.sqrt(eff);
+  let soc = cap * 0.3;
+  return series(best).filter((r) => r.t >= Date.now() - 3600e3 && r.kwh != null).map((r) => {
+    const p = r.kwh, c = consAt(r.t);
+    let self = Math.min(p, c), surplus = p - self, need = c - self, ch = 0, dis = 0;
+    if (cap > 0 && surplus > 0) { ch = Math.min(surplus, pw, (cap - soc) / se); soc += ch * se; surplus -= ch; }
+    if (cap > 0 && need > 0) { dis = Math.min(need, pw, soc * se); soc -= dis / se; need -= dis; }
+    return { t: r.t, p, c, self, ch, dis, inj: surplus, buy: need, soc };
+  });
+}
+function recompute() {
+  SIM = simulate();
+  const byDay = {};
+  for (const r of SIM) { const k = dayKey.format(new Date(r.t - 1800e3)); const d = byDay[k] || (byDay[k] = { p: 0, c: 0, self: 0, dis: 0, inj: 0, buy: 0 }); for (const f of ['p', 'c', 'self', 'dis', 'inj', 'buy']) d[f] += r[f]; }
+  const days = Object.keys(byDay).sort().slice(0, 7);
+  const buy = +$('fBuy').value || 0, sell = +$('fSell').value || 0;
+  const tot = days.reduce((a, k) => { for (const f in byDay[k]) a[f] = (a[f] || 0) + byDay[k][f]; return a; }, {});
+  const auto = tot.p ? Math.max(0, 1 - tot.inj / tot.p) : null, autark = tot.c ? Math.min(1, 1 - tot.buy / tot.c) : null;
+  $('batLead').textContent = `Simulation heure par heure sur les prochains jours, avec la prévision ${srcName(best || '')} et la consommation ${H.source === 'mesurée' ? 'mesurée de la maison' : 'd\'un ménage type'}. Réglages enregistrés dans ce navigateur.`;
+  $('batFigs').innerHTML = [tile(num(auto * 100, 0) + ' %', 'Autoconsommation', 'part de la production utilisée sur place'), tile(num(autark * 100, 0) + ' %', 'Autarcie', 'part de la consommation couverte'), tile(num(tot.inj, 0) + ' kWh', 'Injecté', `sur ${days.length} jours`), tile(num(tot.buy, 0) + ' kWh', 'Acheté', `sur ${days.length} jours`)].join('');
+  $('batTab').innerHTML = `<thead><tr><th class="n">kWh</th>${days.map((k) => `<th>${esc(fDay.format(new Date(k + 'T12:00:00Z')))}</th>`).join('')}</tr></thead><tbody>` +
+    [['Production', 'p'], ['Consommation', 'c'], ['Utilisé directement', 'self'], ['Depuis la batterie', 'dis'], ['Injecté', 'inj'], ['Acheté', 'buy']].filter(([, f]) => f !== 'dis' || +$('bCap').value > 0).map(([n, f]) => `<tr><td class="n">${esc(n)}</td>${days.map((k) => `<td>${num(byDay[k][f], 1)}</td>`).join('')}</tr>`).join('') + '</tbody>';
+  $('batNote').textContent = 'La batterie se charge avec le surplus et se décharge dès que la maison consomme plus que la production. Pas de recharge depuis le réseau ni de prise en compte du tarif horaire.';
+  // money: forecast days
+  const val = (d) => (d.self + d.dis) * buy + d.inj * sell;
+  const vToday = byDay[today] ? val(byDay[today]) : null, vTom = byDay[tomorrow] ? val(byDay[tomorrow]) : null;
+  $('finFigs').innerHTML = [tile(num(vToday, 2) + ' ' + CUR, "Gain aujourd'hui", 'courant non acheté + surplus revendu'), tile(num(vTom, 2) + ' ' + CUR, 'Gain demain', 'selon la prévision'), tile(num(days.reduce((a, k) => a + val(byDay[k]), 0), 0) + ' ' + CUR, `${days.length} jours`, 'gain prévu'), tile(num(tot.buy * buy, 0) + ' ' + CUR, 'Achat restant', `${days.length} jours`)].join('');
+  figs.forEach((f) => f());
+}
+setting('bCons', 'cons', H.year_kwh || cfg.consumption_kwh_year || 4500);
+setting('bCap', 'cap', cfg.battery_kwh ?? 0);
+setting('bPow', 'pow', cfg.battery_kw ?? 3);
+setting('bEff', 'eff', Math.round((cfg.battery_eff ?? 0.92) * 100));
+setting('fBuy', 'buy', cfg.price_buy ?? 0.3);
+setting('fSell', 'sell', cfg.price_sell ?? 0.1);
+fig('sBat', (sv, W, H_) => {
+  const k_ = C(), d = SIM.slice(0, 72); if (!d.length) { sv.innerHTML = ''; return; }
+  const cap = +$('bCap').value || 0, t0 = d[0].t, t1 = d[d.length - 1].t, ymax = Math.max(1, ...d.map((r) => Math.max(r.p, r.c))) * 1.1;
+  const m = { l: 44, r: cap ? 44 : 12, t: 12, b: 26 }, x = lin(t0, t1, m.l, W - m.r), y = lin(0, ymax, H_ - m.b, m.t);
+  let g = '';
+  for (const v of nice(0, ymax, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${num(v, 1)}</text>`;
+  const xs = d.map((r) => x(r.t));
+  g += `<path d="${path(xs, d.map((r) => y(r.p)))}L${xs[xs.length - 1]},${y(0)}L${xs[0]},${y(0)}Z" fill="#f2b705" fill-opacity=".35"/><path d="${path(xs, d.map((r) => y(r.p)))}" fill="none" stroke="#d99a00" stroke-width="2"/>`;
+  g += `<path d="${path(xs, d.map((r) => y(r.c)))}" fill="none" stroke="${k_.ink}" stroke-width="1.6"/>`;
+  if (cap) { const ys = lin(0, cap, H_ - m.b, m.t); g += `<path d="${path(xs, d.map((r) => ys(r.soc)))}" fill="none" stroke="${k_.blue}" stroke-width="2" stroke-dasharray="5 3"/><text x="${W - m.r + 4}" y="${m.t + 10}">${num(cap, 0)} kWh</text><text x="${W - m.r + 4}" y="${H_ - m.b}">0</text>`; }
+  for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t) + 4}" y="${H_ - 7}">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+  g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh par heure : production (jaune), consommation (noir)${cap ? ', charge de la batterie (bleu)' : ''}</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(xs, px), r = d[i]; return { x: xs[i], y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fTip.format(new Date(r.t - 1800e3)))}</span>Production : <b style="font-size:13px">${num(r.p, 2)}</b> kWh<br>Consommation : ${num(r.c, 2)} kWh<br>Injecté : ${num(r.inj, 2)} · acheté : ${num(r.buy, 2)}${cap ? `<br>Batterie : ${num(r.soc, 1)} kWh (${num(r.soc / cap * 100, 0)} %)` : ''}` }; });
+});
+recompute();
+
+// ---------------------------------------------------------------- best hours
+function bestHours() {
+  const [dur, kw] = $('hApp').value.split(',').map(Number), hor = +$('hHor').value;
+  const r = series(best).filter((q) => q.t >= Date.now() && q.t <= Date.now() + hor * 3600e3 && q.kwh != null);
+  const sur = r.map((q) => Math.max(0, q.kwh - consAt(q.t)));
+  const wins = [];
+  for (let i = 0; i + dur <= r.length; i++) { const s = sum(sur.slice(i, i + dur)); wins.push({ i, s, cover: Math.min(1, s / (dur * kw)) }); }
+  wins.sort((a, b) => b.s - a.s);
+  const pick = []; for (const w of wins) { if (pick.every((p) => Math.abs(p.i - w.i) >= dur + 2)) pick.push(w); if (pick.length === 3) break; }
+  $('hWin').innerHTML = pick.length && pick[0].s > 0.2 ? pick.map((w) => { const a = r[w.i].t - 1800e3, b = r[w.i + dur - 1].t + 1800e3; return `<div><b>${esc(fmt({ weekday: 'long' }).format(new Date(a)))} ${esc(fHM.format(new Date(a)))}–${esc(fHM.format(new Date(b)))}</b><span>${num(w.s, 1)} kWh de surplus prévus, ${num(w.cover * 100, 0)} % de l'appareil couvert par le soleil</span></div>`; }).join('')
+    : `<div><b>Peu de surplus en vue</b><span>La production prévue reste sous la consommation habituelle sur cet horizon.</span></div>`;
+}
+$('hApp').onchange = bestHours; $('hHor').onchange = bestHours;
+const oldIn = $('bCons').oninput; $('bCons').oninput = () => { oldIn(); bestHours(); };
+bestHours();
+
+// past months: money from measured production
+fig('sFin', (sv, W, H_) => {
+  const h = S.history; if (!h || !h.months || !h.months.length) { sv.innerHTML = '<text x="10" y="20">Disponible quand des données de production sont déposées.</text>'; $('finNote').textContent = ''; return; }
+  const buy = +$('fBuy').value || 0, sell = +$('fSell').value || 0;
+  const ms = h.months.slice(-14), real = h.m_real.slice(-14), mc = ms.map((k) => (h.m_cons || {})[k] ?? null);
+  const cap = +$('bCap').value || 0, eff = (+$('bEff').value || 92) / 100, yr = +$('bCons').value || 4500;
+  // rough monthly split: about 30 % of the household's use falls in sunny hours, the battery shifts at most one cycle a day
+  const selfM = real.map((p, i) => { const days = new Date(+ms[i].slice(0, 4), +ms[i].slice(5, 7), 0).getDate(), c = mc[i] ?? yr / 12, direct = Math.min(p, 0.3 * c); return Math.min(p, direct + Math.min(cap * eff * days, p - direct, Math.max(0, c - direct))); });
+  const v = real.map((p, i) => selfM[i] * buy + (p - selfM[i]) * sell), vmax = Math.max(1, ...v) * 1.15;
+  const m = { l: 50, r: 12, t: 12, b: 26 }, bw = (W - m.l - m.r) / ms.length, y = lin(0, vmax, H_ - m.b, m.t);
+  let g = '';
+  for (const t of nice(0, vmax, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${num(t, 0)}</text>`;
+  ms.forEach((mo, i) => { g += `<rect x="${m.l + i * bw + 3}" y="${y(v[i])}" width="${bw - 6}" height="${y(0) - y(v[i])}" fill="#f2b705"/><text x="${m.l + i * bw + bw / 2}" y="${H_ - 7}" text-anchor="middle">${esc(fmt({ month: 'short' }).format(new Date(mo + '-15T12:00:00Z')))}</text>`; });
+  g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">${esc(CUR)} par mois</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { const i = Math.floor((px - m.l) / bw); if (i < 0 || i >= ms.length) return null; return { x: m.l + i * bw + bw / 2, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fmt({ month: 'long', year: 'numeric' }).format(new Date(ms[i] + '-15T12:00:00Z')))}</span><b>${num(v[i], 0)} ${esc(CUR)}</b><br>Production mesurée : ${num(real[i], 0)} kWh<br>dont utilisée sur place : ~${num(selfM[i], 0)} kWh` }; });
+  $('finNote').textContent = `Valeur de la production mesurée : la part utilisée sur place est comptée au prix d'achat, le surplus au prix de reprise. La part utilisée sur place est estimée avec la consommation ${mc.some((x) => x != null) ? 'mesurée' : 'annuelle indiquée'}, la batterie réglée plus haut (un cycle par jour au plus) et environ 30 % de la consommation pendant les heures de soleil.`;
+});
+for (const id of ['fBuy', 'fSell']) { const f = $(id).oninput; $(id).oninput = () => { f(); figs.forEach((g) => g()); }; }
+
+// ---------------------------------------------------------------- weather at the place
+const W_ = S.weather || {};
+const wSrc = ['local', 'icon', 'ifs', 'aifs', 'arome', 'claef'].filter((k) => W_[k]);
+const wOn = {}; wSrc.forEach((k) => (wOn[k] = true));
+$('wChips').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; wOn[b.dataset.m] = !wOn[b.dataset.m]; figs.forEach((f) => f()); };
+const wSeries = (k, v) => { const q = W_[k]; if (!q || !q.t) return null; const map = { T: 'T', rr: k === 'local' || k === 'icon' ? 'rr' : 'P', wind: 'wind', gust: 'gust', C: k === 'local' ? 'low' : 'C' }; const a = q[map[v]]; if (!a) return null; return { t: q.t.map((x) => new Date(x).getTime()), v: a, step: q.step_h || 1 }; };
+function wChart(id, v, unit, nd, bars) {
+  fig(id, (sv, W, H_) => {
+    $('wChips').innerHTML = wSrc.map((k) => `<button data-m="${k}" aria-pressed="${wOn[k]}"><i style="background:${srcCol(k)}"></i>${esc(srcName(k).replace(' (ensoleillement prévu)', ''))}</button>`).join('');
+    const k_ = C(), t0 = Date.now() - 3 * 3600e3, t1 = t0 + 5 * 864e5;
+    const ss = wSrc.filter((k) => wOn[k]).map((k) => [k, wSeries(k, v)]).filter(([, s]) => s);
+    if (!ss.length) { sv.innerHTML = '<text x="10" y="20">Pas de données.</text>'; return; }
+    const vals = ss.flatMap(([, s]) => s.v.filter((x, i) => x != null && s.t[i] >= t0 && s.t[i] <= t1));
+    let lo = bars || v === 'C' || v === 'wind' ? 0 : Math.floor(Math.min(...vals) - 1), hi = Math.max(...vals, bars ? 1 : lo + 2) * (bars ? 1.15 : 1) + (bars ? 0 : 1);
+    if (v === 'C') hi = 100;
+    const m = { l: 36, r: 8, t: 8, b: 24 }, x = lin(t0, t1, m.l, W - m.r), y = lin(lo, hi, H_ - m.b, m.t);
+    let g = '';
+    for (const t of nice(lo, hi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 5}" y="${y(t) + 4}" text-anchor="end">${num(t, 0)}</text>`;
+    for (let t = new Date(dayKey.format(new Date(t0)) + 'T00:00:00').getTime() + 864e5; t < t1; t += 864e5) g += `<line class="ax" x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${H_ - m.b}"/><text x="${x(t + 432e5)}" y="${H_ - 7}" text-anchor="middle">${esc(fDay.format(new Date(t + 432e5)))}</text>`;
+    for (const [k, s] of ss) {
+      const xs = s.t.map(x), ys = s.v.map((q, i) => (q == null || s.t[i] < t0 || s.t[i] > t1 ? null : y(q)));
+      if (bars) { const bw = Math.max(1.5, (x(t0 + s.step * 3600e3) - x(t0)) * (s.step > 1 ? 0.25 : 0.7)); const off = ss.findIndex((z) => z[0] === k) * bw * (s.step > 1 ? 1 : 0); s.v.forEach((q, i) => { if (q == null || q <= 0 || s.t[i] < t0 || s.t[i] > t1) return; const h = q / s.step; g += `<rect x="${xs[i] - bw + off - (s.step > 1 ? (x(t0 + s.step * 1800e3) - x(t0)) : 0)}" y="${y(h)}" width="${bw}" height="${y(0) - y(h)}" fill="${srcCol(k)}" fill-opacity=".7"/>`; }); }
+      else g += `<path d="${path(xs, ys)}" fill="none" stroke="${srcCol(k)}" stroke-width="${k === 'local' ? 2.4 : 1.5}"/>`;
+    }
+    const nx = x(Date.now()); g += `<line x1="${nx}" x2="${nx}" y1="${m.t}" y2="${H_ - m.b}" stroke="${k_.red}" stroke-dasharray="3 3"/>`;
+    sv.innerHTML = g;
+    hover(sv, (px) => {
+      if (px < m.l || px > W - m.r) return null;
+      const tm = t0 + (px - m.l) / (W - m.r - m.l) * (t1 - t0);
+      const rows = ss.map(([k, s]) => { const i = nearestIdx(s.t, tm); if (Math.abs(s.t[i] - tm) > s.step * 3600e3 * 0.6 || s.v[i] == null) return ''; const val = bars && s.step > 1 ? `${num(s.v[i], nd)} ${unit} en ${s.step} h` : `${num(s.v[i], nd)} ${unit}`; return `<span style="color:${srcCol(k)};filter:brightness(1.6)">■</span> ${esc(srcName(k).replace(' (ensoleillement prévu)', ''))} : <b style="font-size:13px">${val}</b><br>`; }).join('');
+      return rows ? { x: px, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(place)} · ${esc(fTip.format(new Date(tm)))}</span>${rows}` } : null;
+    });
+  });
+}
+wChart('sWT', 'T', '°C', 1, false);
+wChart('sWP', 'rr', 'mm', 1, true);
+wChart('sWW', 'wind', 'km/h', 0, false);
+wChart('sWC', 'C', '%', 0, false);
+{
+  const d = (W_.local || {}).daily;
+  if (d && d.d) {
+    const n = Math.min(9, d.d.length);
+    const row = (lab, a, nd, u) => `<tr><td class="n">${esc(lab)}</td>${a.slice(0, n).map((v) => `<td>${num(v, nd)}${u}</td>`).join('')}</tr>`;
+    $('wTab').innerHTML = `<thead><tr><th class="n">MétéoSuisse</th>${d.d.slice(0, n).map((k) => `<th>${esc(fDay.format(new Date(k + 'T12:00:00Z')))}</th>`).join('')}</tr></thead><tbody>` + row('Max., °C', d.tx || d.txu || [], 0, '°') + row('Min., °C', d.tn || d.tnu || [], 0, '°') + row('Pluie, mm', d.rr || d.rru || [], 1, '') + row('Soleil, h', d.sun || [], 1, '') + '</tbody>';
+  }
+}
+
+// ---------------------------------------------------------------- the learned model
+{
+  const mk = S.model || {}, ph = mk.physics || {}, sc = mk.score || {};
+  const az = ph.azimuth ?? 0, azTxt = az === 0 ? 'plein sud' : az < 0 ? `${-az}° vers l'est (sud-est)` : `${az}° vers l'ouest (sud-ouest)`;
+  if (mk.kind === 'hourly') {
+    $('modLead').textContent = `Sur les mesures de production et le rayonnement mesuré à Payerne, le modèle a d'abord trouvé l'installation physique qui les explique le mieux : panneaux inclinés à ${ph.tilt}°, orientés ${azTxt}, ${num(ph.kwp_eff, 1)} kWc effectifs (pertes comprises). Ensuite, un modèle d'apprentissage automatique (gradient boosting) apprend ce que la physique ignore : ombres, écrêtage de l'onduleur, neige, saisons. Testé sur les ${sc.test_days} derniers jours, qu'il n'avait pas vus : erreur moyenne de ${num(sc.mae_day_ml, 2)} kWh par jour, contre ${num(sc.mae_day_phys, 2)} kWh pour la physique seule.`;
+    $('modFigs').innerHTML = [tile(num((sc.r2_day_ml || 0) * 100, 0) + ' %', 'Variations expliquées', `jour par jour (physique seule : ${num((sc.r2_day_phys || 0) * 100, 0)} %)`), tile(num(sc.mae_day_ml, 2) + ' kWh', 'Erreur moyenne par jour', `physique seule : ${num(sc.mae_day_phys, 2)} kWh`), tile(`${ph.tilt}° · ${az > 0 ? '+' : ''}${az}°`, 'Inclinaison · orientation', 'trouvées par le modèle'), tile(num(ph.kwp_eff, 1) + ' kWc', 'Puissance effective', 'après pertes')].join('');
+  } else if (mk.kind === 'daily') {
+    $('modLead').textContent = `Les données sont journalières : le modèle garde l'orientation de config.json (${ph.tilt}°, ${azTxt}) et apprend le rendement réel (${num(ph.kwp_eff, 1)} kWc effectifs), puis corrige chaque jour selon la clarté du ciel, la température et la saison. Erreur moyenne : ${num(sc.mae_day_ml, 2)} kWh par jour (sur les données d'entraînement). Des données horaires lui permettraient d'apprendre les ombres.`;
+    $('modFigs').innerHTML = [tile(num((sc.r2_day_ml || 0) * 100, 0) + ' %', 'Variations expliquées', 'jour par jour'), tile(num(ph.kwp_eff, 1) + ' kWc', 'Puissance effective', 'après pertes')].join('');
+  } else if (S.data && S.data.infos && S.data.infos.length && !S.train_error) {
+    $('modLead').textContent = `Les données sont mensuelles : le modèle garde l'orientation de config.json (${ph.tilt}°, ${azTxt}) et calibre seulement le rendement global (${num(ph.kwp_eff, 1)} kWc effectifs, écart moyen ${num(sc.mae_month, 0)} kWh par mois). Des données horaires ou par 15 minutes lui permettraient d'apprendre l'orientation réelle et les ombres.`;
+  } else {
+    $('modLead').textContent = `Pas encore de données de production${S.train_error ? ` (erreur : ${S.train_error})` : ''} : la prévision utilise un modèle physique avec ${num(cfg.kwp, 1)} kWc, ${cfg.tilt}° d'inclinaison et ${azTxt}, d'après config.json. Déposez une année de production pour que le modèle apprenne votre installation.`;
+  }
+  const sh = mk.shade;
+  if (sh) {
+    const col = (v) => (v == null ? 'transparent' : v < 0.85 ? `color-mix(in srgb,#1f3b73 ${Math.round(Math.min(1, (0.85 - v) / 0.6) * 85 + 15)}%,var(--bg))` : `color-mix(in srgb,#f2b705 ${Math.round(Math.min(1, (v - 0.85) / 0.3) * 70 + 15)}%,var(--bg))`);
+    const dirs = { 90: 'E', 135: 'SE', 180: 'S', 225: 'SO', 270: 'O' };
+    $('shade').style.gridTemplateColumns = `34px repeat(${sh.az.length},minmax(16px,1fr))`;
+    let h = '';
+    for (let e = sh.el.length - 1; e >= 0; e--) { h += `<div class="note">${sh.el[e]}°</div>` + sh.az.map((a, j) => { const v = sh.ratio[e][j]; return `<div style="background:${col(v)}" title="azimut ${a}°, hauteur ${sh.el[e]}° : ${v == null ? '–' : num(v, 2)}"></div>`; }).join(''); }
+    h += '<div></div>' + sh.az.map((a) => `<div class="note">${dirs[a] || ''}</div>`).join('');
+    $('shade').innerHTML = h;
+  } else $('shade').innerHTML = '<p class="note">Disponible avec des données horaires.</p>';
+}
+fig('sMon', (sv, W, H_) => {
+  const h = S.history; if (!h || !h.months || !h.months.length) { sv.innerHTML = '<text x="10" y="20">Pas encore de données.</text>'; return; }
+  const k_ = C(), ms = h.months.slice(-18), r = h.m_real.slice(-18), md = h.m_model.slice(-18), vmax = Math.max(1, ...r, ...md) * 1.12;
+  const m = { l: 46, r: 10, t: 12, b: 26 }, bw = (W - m.l - m.r) / ms.length, y = lin(0, vmax, H_ - m.b, m.t);
+  let g = '';
+  for (const t of nice(0, vmax, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(t)}" y2="${y(t)}"/><text x="${m.l - 6}" y="${y(t) + 4}" text-anchor="end">${num(t, 0)}</text>`;
+  ms.forEach((mo, i) => { const x0 = m.l + i * bw; g += `<rect x="${x0 + 2}" y="${y(r[i])}" width="${bw / 2 - 2}" height="${y(0) - y(r[i])}" fill="#f2b705"/><rect x="${x0 + bw / 2}" y="${y(md[i])}" width="${bw / 2 - 2}" height="${y(0) - y(md[i])}" fill="${k_.mute}" fill-opacity=".6"/><text x="${x0 + bw / 2}" y="${H_ - 7}" text-anchor="middle">${esc(fmt({ month: 'narrow' }).format(new Date(mo + '-15T12:00:00Z')))}</text>`; });
+  g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh · jaune : mesuré, gris : modèle</text>`;
+  sv.innerHTML = g;
+  hover(sv, (px) => { const i = Math.floor((px - m.l) / bw); if (i < 0 || i >= ms.length) return null; return { x: m.l + i * bw + bw / 2, y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fmt({ month: 'long', year: 'numeric' }).format(new Date(ms[i] + '-15T12:00:00Z')))}</span>Mesuré : <b style="font-size:13px">${num(r[i], 0)} kWh</b><br>Modèle : ${num(md[i], 0)} kWh (${num((r[i] / md[i] - 1) * 100, 0, true)} %)` }; });
+});
+function dayChart(id, kind) {
+  fig(id, (sv, W, H_) => {
+    const h = S.history; if (!h || !h.days || !h.days.length) { sv.innerHTML = '<text x="10" y="20">Pas encore de données.</text>'; return; }
+    const k_ = C(), n = kind === 'loss' ? 120 : 365, ds = h.days.slice(-n), t = ds.map((d) => new Date(d + 'T12:00:00Z').getTime());
+    const a = kind === 'loss' ? h.ratio.slice(-n) : h.real.slice(-n), b = kind === 'loss' ? null : h.model.slice(-n);
+    const hi = kind === 'loss' ? 1.4 : Math.max(1, ...a, ...b) * 1.1;
+    const m = { l: 40, r: 10, t: 12, b: 24 }, x = lin(t[0], t[t.length - 1], m.l, W - m.r), y = lin(0, hi, H_ - m.b, m.t);
+    let g = '';
+    for (const v of nice(0, hi, 4)) g += `<line class="ax" x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end">${kind === 'loss' ? num(v * 100, 0) + '%' : num(v, 0)}</text>`;
+    let lastM = ''; t.forEach((tt, i) => { const mo = ds[i].slice(0, 7); if (mo !== lastM) { lastM = mo; g += `<text x="${x(tt)}" y="${H_ - 7}">${esc(fmt({ month: 'short' }).format(new Date(tt)))}</text>`; } });
+    if (kind === 'loss') {
+      g += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(1)}" y2="${y(1)}" stroke="${k_.ink}"/><line x1="${m.l}" x2="${W - m.r}" y1="${y(h.threshold)}" y2="${y(h.threshold)}" stroke="${k_.red}" stroke-dasharray="4 3"/>`;
+      a.forEach((v, i) => { g += `<circle cx="${x(t[i])}" cy="${y(Math.min(v, 1.4))}" r="3" fill="${v < h.threshold ? k_.red : k_.blue}"/>`; });
+    } else {
+      g += `<path d="${path(t.map(x), b.map(y))}" fill="none" stroke="${k_.mute}" stroke-width="1.4"/><path d="${path(t.map(x), a.map(y))}" fill="none" stroke="#d99a00" stroke-width="1.4"/>`;
+      g += `<text x="${m.l + 4}" y="${m.t + 10}" class="lab">kWh par jour · jaune : mesuré, gris : attendu avec le rayonnement mesuré</text>`;
+    }
+    sv.innerHTML = g;
+    hover(sv, (px) => { if (px < m.l || px > W - m.r) return null; const i = nearestIdx(t.map(x), px); return { x: x(t[i]), y0: m.t, y1: H_ - m.b, html: `<span class="tm">${esc(fLong.format(new Date(t[i])))}</span>Mesuré : <b style="font-size:13px">${num(h.real.slice(-n)[i], 1)} kWh</b><br>Attendu : ${num(h.model.slice(-n)[i], 1)} kWh · ${num(h.ratio.slice(-n)[i] * 100, 0)} %` }; });
+  });
+}
+dayChart('sDay', 'day');
+dayChart('sLoss', 'loss');
+{
+  const h = S.history;
+  if (h && h.days) {
+    const r = h.ratio.slice(-30), low = r.filter((v) => v < h.threshold).length, pr = mean(h.ratio.slice(-30));
+    $('lossLead').textContent = `Chaque jour, la production mesurée est comparée à ce que le modèle attend avec le rayonnement réellement mesuré à Payerne. Sur les 30 derniers jours de données : ${num(pr * 100, 0)} % de l'attendu en moyenne, ${low} jour(s) sous ${num(h.threshold * 100, 0)} %. Un jour isolé est souvent de la neige ou un nuage local ; plusieurs jours de suite méritent un coup d'œil à l'onduleur.`;
+    $('lossTab').innerHTML = h.flags.length ? `<thead><tr><th>Jour</th><th>Mesuré</th><th>Attendu</th><th>Rapport</th><th>Cause probable</th></tr></thead><tbody>` + h.flags.slice().reverse().slice(0, 20).map((f) => `<tr><td>${esc(fLong.format(new Date(f.d + 'T12:00:00Z')))}</td><td>${num(f.real, 1)} kWh</td><td>${num(f.model, 1)} kWh</td><td>${num(f.ratio * 100, 0)} %</td><td>${esc(f.why)}</td></tr>`).join('') + '</tbody>' : '<tr><td>Aucun jour anormal.</td></tr>';
+  } else $('lossLead').textContent = 'Disponible quand des données de production sont déposées : la page compare alors chaque jour la production à celle attendue.';
+}
+{
+  const F = S.fc_check || {}, ks = Object.keys(F);
+  if (ks.length) {
+    $('fcNote').textContent = 'Erreur moyenne des prévisions de production journalière archivées, une fois la production réelle déposée, selon le nombre de jours d\'avance.';
+    $('fcRows').innerHTML = ks.map((k) => `<div class="row"><div>${esc(srcName(k))}</div><div class="v" style="text-align:left">${F[k].lead.map((l, i) => `${l === 0 ? 'jour même' : 'J−' + l} : ${num(F[k].mae[i], 1)} kWh`).join(' · ')}</div></div>`).join('');
+  } else $('fcNote').textContent = 'Chaque prévision de production est archivée. Quand vous déposerez la production des jours suivants, la page montrera ici l\'erreur de chaque source météo.';
+}
+
+// ---------------------------------------------------------------- data
+{
+  const d = S.data;
+  if (d && d.infos && d.infos.length) {
+    const fD = fmt({ day: 'numeric', month: 'long', year: 'numeric' });
+    $('dataLead').textContent = `${d.files.length} fichier(s) lu(s), du ${fD.format(new Date(d.from))} au ${fD.format(new Date(d.to))}, pas de ${d.step} : ${num(d.total_kwh, 0)} kWh au total. Rayonnement de référence : station MétéoSuisse de Payerne.`;
+    $('dataFiles').innerHTML = '<ul class="note" style="padding-left:1.2em">' + d.infos.map((x) => `<li>✓ ${esc(x)}</li>`).join('') + (d.errors || []).map((x) => `<li style="color:var(--red)">✗ ${esc(x)}</li>`).join('') + '</ul>';
+  } else $('dataLead').textContent = d && d.errors && d.errors.length ? `Fichier(s) illisible(s) : ${d.errors.join(' ; ')}` : 'Aucune donnée de production déposée pour l\'instant.';
+  $('foot').textContent = `Prévisions : MétéoSuisse (données ouvertes), ECMWF (IFS, AIFS), Météo-France (AROME), GeoSphere Austria (C-LAEF). Rayonnement mesuré : SwissMetNet, Payerne. Modèle propre à cette page.${S.demo ? ' Aperçu avec une installation et des données inventées.' : ''}`;
+}
+}
+</script>
+</body>
+</html>

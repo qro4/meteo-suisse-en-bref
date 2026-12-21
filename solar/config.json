@@ -1,0 +1,22 @@
+{
+  "name": "Mon installation",
+  "place": "Domdidier",
+  "code": "DOM",
+  "lat": 46.866,
+  "lon": 7.006,
+  "alt": 442,
+  "kwp": 10.0,
+  "tilt": 30,
+  "azimuth": 0,
+  "inverter_kw": null,
+  "weather_station": "PAY",
+  "consumption_kwh_year": 4500,
+  "profile": "menage",
+  "battery_kwh": 0,
+  "battery_kw": 3,
+  "battery_eff": 0.92,
+  "price_buy": 0.3,
+  "price_sell": 0.1,
+  "currency": "CHF",
+  "loss_threshold": 0.7
+}

@@ -452,6 +452,7 @@ T = [
      "MeteoSvizzera non pubblica ancora le sue misure di umidità del suolo come dati aperti. Questa sezione mostra l'umidità volumetrica del suolo analizzata e prevista dall'IFS dell'ECMWF, dalla superficie fino a quasi 3 m di profondità (griglia {0}, circa {1} km, interpolata): utile per le tendenze regionali, non per un singolo campo."),
     ("m/s, vent à 250 hPa", "m/s, wind at 250 hPa", "m/s, Wind auf 250 hPa", "m/s, vento a 250 hPa"), ("°C à 850 hPa", "°C at 850 hPa", "°C auf 850 hPa", "°C a 850 hPa"),
     ("mm en 6 h", "mm in 6 h", "mm in 6 h", "mm in 6 h"), ("°C à 2 m", "°C at 2 m", "°C auf 2 m", "°C a 2 m"),
+    ("Mon installation ↗", "My installation ↗", "Meine Anlage ↗", "Il mio impianto ↗"),
     # names coming from the data
     ("Pression au niveau de la mer et courant-jet à 250 hPa", "Sea-level pressure and jet stream at 250 hPa", "Bodendruck und Jetstream auf 250 hPa", "Pressione al livello del mare e corrente a getto a 250 hPa"),
     ("Géopotentiel à 500 hPa et température à 850 hPa", "500 hPa geopotential and 850 hPa temperature", "Geopotenzial auf 500 hPa und Temperatur auf 850 hPa", "Geopotenziale a 500 hPa e temperatura a 850 hPa"),

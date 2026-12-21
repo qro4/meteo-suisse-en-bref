@@ -30,7 +30,23 @@ def build(data_dir: Path, out_dir: Path) -> Path:
     out = out_dir / "index.html"
     out.write_text(html)
     print(f"{out} ({out.stat().st_size / 1e6:.1f} MB)")
+    build_solar(data_dir, out_dir, html)
     return out
+
+
+def build_solar(data_dir: Path, out_dir: Path, main_html: str) -> Path | None:
+    """The installation page (_site/solaire/index.html), with the main page's stylesheet."""
+    p = data_dir / "solar.json"
+    sol = json.loads(p.read_text()) if p.exists() else {"error": "pas de données"}
+    tpl = (ROOT / "site" / "solaire.html").read_text()
+    a = main_html.index("<style>") + len("<style>")
+    style = main_html[a:main_html.index("</style>", a)]
+    html = tpl.replace("/*__STYLE__*/", style).replace("/*__SOLAR__*/null", safe(sol)).replace("/*__GEO__*/null", safe({"places": [list(s[:5]) for s in PLACES]}))
+    d = out_dir / "solaire"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "index.html").write_text(html)
+    print(f"{d / 'index.html'} ({(d / 'index.html').stat().st_size / 1e6:.1f} MB)")
+    return d / "index.html"
 
 
 if __name__ == "__main__":

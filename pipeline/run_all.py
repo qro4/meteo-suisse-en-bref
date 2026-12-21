@@ -24,6 +24,7 @@ import local_forecast  # noqa: E402
 import observations  # noqa: E402
 import radar  # noqa: E402
 import isolated  # noqa: E402
+import solar_app  # noqa: E402
 import verification  # noqa: E402
 import seasonal  # noqa: E402,F401
 from ogd import save_json  # noqa: E402
@@ -114,6 +115,11 @@ def main(data_dir: Path, cache: Path, site_dir: Path) -> None:
         if isinstance(brief["icon"], dict) and isinstance(brief["icon"].get(k), dict) and "error" in brief["icon"][k]:
             st[f"ICON {k}"] = "erreur"
     save_json(brief, data_dir / "brief.json")
+    # the solar installation page: learns from the production files in solar/, uses the forecasts above
+    sol = step(st, "installation solaire", solar_app.run, brief, Path(__file__).resolve().parent.parent, cache)
+    save_json(sol if isinstance(sol, dict) else {"error": "no result"}, data_dir / "solar.json")
+    if isinstance(sol, dict) and sol.get("train_error"):
+        print(f"ERROR solar training: {sol['train_error']}")
     print(st)
     for name, part in (("radar", brief["radar"]), ("sounding", brief["sounding"]), ("climate", brief["climate"]), ("local", brief["local"]), ("nowcast", brief["nowcast"]), ("fog", brief["fog"]), ("seasonal", brief["seasonal"])):
         if isinstance(part, dict) and part.get("error"):

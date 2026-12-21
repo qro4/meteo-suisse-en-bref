@@ -38,11 +38,12 @@ STATIONS = [
 PLACES = [
     # code, name, lat, lon, alt, postal code
     ("FRI", "Fribourg", 46.806, 7.161, 630, 1700),
+    ("DOM", "Domdidier", 46.866, 7.006, 442, 1564),
     ("LKB", "Leukerbad", 46.379, 7.627, 1411, 3954),
     ("CRM", "Crans-Montana", 46.311, 7.480, 1500, 3963),
 ]
 # Forecast points, in the order of the page's tables
-CITIES = ["GVE", "PAY", "NEU", "FRI", "BER", "BAS", "SMA", "LUZ", "SIO", "CRM", "LKB", "CHU", "LUG", "DAV"]
+CITIES = ["GVE", "PAY", "DOM", "NEU", "FRI", "BER", "BAS", "SMA", "LUZ", "SIO", "CRM", "LKB", "CHU", "LUG", "DAV"]
 
 
 def point(code: str):

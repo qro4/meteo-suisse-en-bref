@@ -12,3 +12,5 @@ eccodes-cosmo-resources-python>=2.47
 ecmwf-opendata>=0.3.20
 meteofetch>=0.5.8
 opencv-python-headless>=4.9
+scikit-learn>=1.5
+openpyxl>=3.1

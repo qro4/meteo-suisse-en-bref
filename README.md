@@ -41,6 +41,16 @@ La page existe en français, allemand, italien et anglais (boutons en haut à dr
 
 Le résumé « Suisse romande » en tête de page est écrit automatiquement par la page à partir des prévisions locales de MétéoSuisse (Genève, Neuchâtel, Fribourg, Payerne, Sion, Crans-Montana, Leukerbad), du sommet du stratus de l'IFS et de l'indice de brouillard.
 
+## Mon installation solaire (page solaire/)
+
+Une deuxième page, `…/meteo-suisse-en-bref/solaire/`, est consacrée à une installation photovoltaïque précise (par défaut à Domdidier). Elle apprend l'installation à partir de sa production réelle, puis prévoit la production avec chaque modèle météo.
+
+- **Vos données** : déposez les exports de l'onduleur (CSV ou Excel, par 15 minutes, par heure, par jour ou par mois ; Wh, kWh, W ou kW ; compteur cumulé ou valeurs par intervalle) dans `solar/production/`. La consommation de la maison peut être une colonne du même fichier ou des fichiers dans `solar/consumption/`. Chaque dépôt relance la mise à jour.
+- **Réglages** : `solar/config.json` (créé au premier passage) : nom, lieu et code de point de prévision, coordonnées, kWc, inclinaison, orientation (0 = sud, −90 = est, +90 = ouest), puissance de l'onduleur, station de rayonnement (PAY), consommation annuelle, batterie, tarifs, seuil d'alerte des pertes.
+- **Le modèle** : avec des données horaires, une recherche sur l'inclinaison et l'orientation trouve l'installation physique qui explique le mieux la production avec le rayonnement mesuré à Payerne ; un gradient boosting (scikit-learn) apprend ensuite le reste (ombres, écrêtage, neige, saisons). Les 20 % les plus récents de la période servent de test. Une carte d'ombrage est tirée des heures de ciel clair. Avec des données journalières ou mensuelles, l'orientation de `config.json` est gardée et seul le rendement est appris.
+- **La page** : production prévue par source météo, meilleures heures pour consommer, simulation d'autoconsommation et de batterie (réglages gardés dans le navigateur), bilan financier, météo locale de tous les modèles, ce que le modèle a appris, suivi des pertes jour par jour, fiabilité des prévisions passées (archivées dans `cache/solar_fc.csv`).
+- Le dépôt est public : les fichiers de production le sont aussi.
+
 ## Fonctionnement
 
 ```

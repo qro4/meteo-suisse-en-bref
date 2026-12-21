@@ -475,3 +475,88 @@ def test_verification_archive_and_scores(tmp_path):
     rr = v["vars"]["rr"]["by_lead"]["local"]
     assert rr["mae"][rr["lead"].index(1)] == 0.0 and rr["hit"][rr["lead"].index(1)] == 100
     assert v["vars"]["sun"]["by_lead"]["local"]["mae"][1] == 3.0 and "2026-12" in v["vars"]["tx"]["by_month"]["local"]["month"]
+
+
+# ---------------------------------------------------------------- the installation page
+def _demo_export(tmp_path, until="2026-11-30"):
+    import solar_demo
+
+    w = solar_demo.weather(start="2025-01-01", end="2026-12-01")
+    p = solar_demo.production(w)
+    f = tmp_path / "export.csv"
+    solar_demo.export_csv(p, f, until=until)
+    return w, p, f
+
+
+def test_solar_reader_handles_local_time_and_units(tmp_path):
+    import solar_app
+
+    w, p, f = _demo_export(tmp_path)
+    r = solar_app.read_energy_file(f)
+    assert abs(r["step_h"] - 0.25) < 1e-6
+    assert "cons_kwh" in r["data"]
+    assert r["data"].index.is_unique and r["data"].index.is_monotonic_increasing
+    truth = p[(p.index >= r["data"].index.min()) & (p.index <= r["data"].index.max())]
+    assert abs(r["data"]["kwh"].sum() - truth.sum()) / truth.sum() < 0.01
+    # the October night when clocks go back keeps all eight quarter hours of the repeated hour
+    oct_ = r["data"].loc["2025-10-26 00:00":"2025-10-26 01:45"]
+    assert len(oct_) == 8
+
+
+def test_solar_reader_kwh_meter_totals(tmp_path):
+    import solar_app
+
+    t = pd.date_range("2026-06-01", periods=48, freq="1h")
+    e = np.r_[0, np.cumsum(np.clip(np.sin((t.hour.values[1:] - 6) / 12 * np.pi), 0, None) * 5)]
+    f = tmp_path / "meter.csv"
+    pd.DataFrame({"Date": t.strftime("%d.%m.%Y %H:%M"), "Compteur production [kWh]": 1000 + e}).to_csv(f, index=False)
+    r = solar_app.read_energy_file(f)
+    assert abs(r["data"]["kwh"].sum() - e[-1]) < 1
+    assert r["data"]["kwh"].min() >= 0
+
+
+def test_solar_training_finds_orientation(tmp_path):
+    import solar_app
+    import solar_demo
+
+    w, p, f = _demo_export(tmp_path)
+    d = solar_app.read_energy_file(f)
+    h = solar_app.to_hourly(d["data"], d["step_h"])
+    M = solar_app.train_hourly(h["kwh"], w.reindex(h.index), dict(solar_app.DEFAULT_CONFIG))
+    assert abs(M["physics"]["tilt"] - solar_demo.TRUE["tilt"]) <= 10
+    assert abs(M["physics"]["azimuth"] - solar_demo.TRUE["azimuth"]) <= 15
+    assert M["score"]["r2_day_ml"] > 0.9
+    assert M["score"]["mae_day_ml"] <= M["score"]["mae_day_phys"] * 1.05
+
+
+def test_solar_daily_and_monthly_paths(tmp_path):
+    import solar_app
+
+    w, p, f = _demo_export(tmp_path)
+    cfg = dict(solar_app.DEFAULT_CONFIG)
+    day = p.groupby(p.index.tz_convert("Europe/Zurich").date).sum()
+    day.index = pd.to_datetime(day.index)
+    Md = solar_app.train_daily(day, w, cfg)
+    assert Md["kind"] == "daily" and Md["score"]["r2_day_ml"] > 0.8
+    mon = p.copy()
+    Mm = solar_app.train_monthly(mon, w, cfg)
+    assert Mm["kind"] == "physics" and 5 < Mm["physics"]["kwp_eff"] < 12
+
+
+def test_solar_run_without_data_falls_back_to_physics(tmp_path):
+    import solar_app
+
+    out = solar_app.run({}, tmp_path, tmp_path / "cache")
+    assert out["model"]["kind"] == "physics"
+    assert (tmp_path / "solar" / "config.json").exists()
+    assert (tmp_path / "solar" / "production" / "LISEZ-MOI.txt").exists()
+    json.dumps(out)
+
+
+def test_solar_page_builds(tmp_path):
+    import build_site
+
+    (tmp_path / "solar.json").write_text(json.dumps({"config": {"place": "Domdidier"}, "model": {"kind": "physics"}}))
+    out = build_site.build_solar(tmp_path, tmp_path / "site", "<html><style>body{}</style></html>")
+    html = out.read_text()
+    assert "/*__SOLAR__*/" not in html and "/*__STYLE__*/" not in html and "Domdidier" in html
